@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learning Controllers vs PID on a Balancing Mechatronic Axis</title>
+<style>
+:root{--bg:#F6F8FA;--card:#FFFFFF;--ink:#13202D;--mut:#41505E;--rule:#C3CED8;--acc:#0B5CAD;--accx:#FFFFFF;--warn:#FFF1C2;--bad:#8A1C1C;--ok:#0B6B3A;--f1:#E8F0FA;--f2:#E4F3EA;--f3:#FBE9DE}
+@media(prefers-color-scheme:dark){:root:not([data-force]){--bg:#0F1720;--card:#17212C;--ink:#EAF0F5;--mut:#B2C0CC;--rule:#33414F;--acc:#7DB8F2;--accx:#06121F;--warn:#4A3F10;--bad:#FF9C9C;--ok:#7FE0A8;--f1:#1B2C40;--f2:#173324;--f3:#40261A}}
+*{box-sizing:border-box}html{scroll-padding-top:8px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3{font-family:Georgia,"Iowan Old Style",serif;line-height:1.25;margin:.2em 0 .4em}h1{font-size:1.5rem}h2{font-size:1.2rem}h3{font-size:1rem}
+.wrap{max-width:1180px;margin:0 auto;padding:12px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--acc);color:var(--accx);padding:6px 10px;z-index:9}
+:focus-visible{outline:3px solid #E69F00;outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:12px;margin:10px 0}
+.claims{border-left:6px solid var(--acc)}.claims ul{margin:.3em 0 0 1.1em;padding:0}
+nav[role=tablist]{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--rule);margin-top:10px}
+button,select,input,textarea{font:inherit;color:var(--ink)}
+button{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:6px 12px;cursor:pointer;min-height:36px}
+button.pri{background:var(--acc);color:var(--accx);border-color:var(--acc);font-weight:600}
+[role=tab]{border-bottom:none;border-radius:4px 4px 0 0;margin-bottom:-2px}[role=tab][aria-selected=true]{background:var(--acc);color:var(--accx);border-color:var(--acc);font-weight:600}
+[role=tabpanel][hidden]{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+label{display:flex;flex-direction:column;font-size:.82rem;color:var(--mut);gap:2px}
+input,select,textarea{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:5px 6px;width:100%}
+label.row{flex-direction:row;align-items:center;gap:6px;font-size:.9rem;color:var(--ink)}label.row input{width:auto}
+.badge{display:inline-block;border:1px solid var(--rule);border-radius:3px;padding:0 6px;font-size:.75rem;margin-left:4px;color:var(--ink)}
+.b-Classical{background:var(--f1)}.b-Model{background:var(--f2)}.b-Learning{background:var(--f3)}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.85rem}
+th,td{border-bottom:1px solid var(--rule);padding:4px 8px;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+td.n{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,monospace}
+.pass{color:var(--ok);font-weight:700}.fail{color:var(--bad);font-weight:700}.nr{color:var(--mut);font-weight:700}
+.note{background:var(--warn);border-radius:4px;padding:6px 10px;margin:8px 0;font-size:.9rem}
+canvas{width:100%;display:block;border:1px solid var(--rule);border-radius:4px;background:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;margin:4px 0}.legend span{display:inline-flex;align-items:center;gap:4px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.mut{color:var(--mut);font-size:.85rem}progress{width:100%;height:14px}
+table.heat td{text-align:center;min-width:64px;font-size:.8rem;border:1px solid var(--rule)}
+.ws{border-top:3px solid var(--acc)}textarea{min-height:56px}
+.eq{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;background:var(--bg);padding:2px 5px;border-radius:3px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+#report{display:none}
+@media print{body.rpt .wrap>*:not(#report){display:none!important}body.rpt #report{display:block}nav,.noprint,button{display:none!important}[role=tabpanel][hidden]{display:none}body{background:#fff;color:#000}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+<header>
+<h1>Learning Controllers vs PID on a Balancing Mechatronic Axis</h1>
+<p class="mut">Pivot pendulum with unknown payload, centre of gravity and friction. Every curve, number and verdict on this page is computed live from the simulation; nothing is scripted. Computation: <b id="runmode">…</b>.</p>
+</header>
+<div class="card claims" id="claims" role="note" aria-label="Claims and limitations">
+<h2>Claims and limitations</h2>
+<ul>
+<li><b>Simulation only.</b> No hardware validation. Results hold for this plant model, the sensor and actuator specifications shown in the Theory tab, and the scenarios you run.</li>
+<li><b>Online learning, no offline training.</b> L1 (RBF weights W = 0) and L2 (estimates start at the no-payload values) learn live inside each run and restart from that prior every run. The legacy MLP (C4) is the only pretrained element and is shown as a labelled comparator; it needs the true m and h as inputs.</li>
+<li><b>What each learner assumes known.</b> L1: nominal I₀, b₀, G₀ (no payload), a smooth uncertainty on a compact domain, no saturation. L2: the model structure I θ″ = G sin θ − b θ′ + τ; it does not model Coulomb friction. Oracles C3 and R know the true parameters and are not realisable when m, h are unknown.</li>
+<li><b>Adaptation is only visible when the system is excited.</b> A payload change at θ ≈ 0 has no effect (the gravity term goes as sin θ). Scenarios therefore add a pulse or lean command after the swap.</li>
+<li><b>Where learning fails</b> is measured, not asserted: see the noise-dominated, no-excitation and gain-too-high experiments (Compare, Robustness, Worksheet). Wins, ties and losses are reported as computed, including when they contradict expectation.</li>
+</ul>
+</div>
+<nav role="tablist" aria-label="Sections" id="tabs"></nav>
+<main id="main">
+
+<section role="tabpanel" id="p-exp" aria-labelledby="t-exp">
+<div class="card">
+<h2>Scenario</h2>
+<div class="grid" id="form"></div>
+<div class="grid" style="margin-top:8px">
+<label>Preset<select id="preset"></select></label>
+<label>Seed (editable; same seed = same noise for every controller)<input id="f_seed" type="number" step="1"></label>
+</div>
+<h3 style="margin-top:10px">Controllers</h3>
+<div id="cs"></div>
+<p style="margin-top:8px"><button class="pri" id="run">Run experiment</button> <button id="reset">Reset (load nominal preset)</button>
+<button id="csv">Export CSV</button> <button id="json">Export JSON bundle</button> <button id="prt">Printable report</button></p>
+<div id="feas" class="note" role="status"></div>
+<div id="tl" class="mut"></div>
+<div class="mut" id="status" aria-live="polite"></div>
+</div>
+<div id="expout"></div>
+</section>
+
+<section role="tabpanel" id="p-cmp" aria-labelledby="t-cmp" hidden>
+<div class="card">
+<h2>Monte Carlo comparison</h2>
+<p class="mut">Randomises payload mass and height, friction, noise realisation, swap time, pulse timing and amplitude, initial tilt. Same trials for every controller (common random numbers). Learners selected here are always shown beside their adaptation-off ablation (N0), the robust classical baseline (C2), and the oracles (C3, R).</p>
+<div class="grid">
+<label>Scenario<select id="c_scen"></select></label>
+<label>Trials N<select id="c_n"><option>100</option><option>200</option><option>300</option></select></label>
+<label>Seed<input id="c_seed" type="number" value="1"></label>
+</div>
+<div id="c_cs"></div>
+<p><button class="pri" id="c_run">Run Monte Carlo</button> <button id="c_cancel" disabled>Cancel</button> <button id="c_csv">Export CSV</button> <button id="c_json">Export JSON</button></p>
+<progress id="c_bar" value="0" max="1" aria-label="Monte Carlo progress"></progress>
+</div>
+<div id="c_out"></div>
+</section>
+
+<section role="tabpanel" id="p-rob" aria-labelledby="t-rob" hidden>
+<div class="card">
+<h2>Pareto: tilt RMS vs control effort</h2>
+<p class="mut">Each family's tuning knob is swept; families are compared on the front, not at single points. Knobs: PID and computed-torque bandwidth scale σ (poles of (s+1.2σ)(s²+10.2σ s+36σ²)); L2 Γ scale k (× base Γ = [0.05, 0.5, 5] × 256); L1 γ scale k (× γ = 20). Points with success below 90% are drawn but excluded from the front. Success rule: no fall, peak error ≤ 25°, last-second mean |error| ≤ 2°.</p>
+<div class="grid"><label>Scenario<select id="p_scen"></select></label><label>Trials per point<select id="p_m"><option>20</option><option selected>30</option><option>60</option></select></label><label>Seed<input id="p_seed" type="number" value="77"></label></div>
+<p><button class="pri" id="p_run">Run Pareto sweep</button> <button id="p_cancel" disabled>Cancel</button></p>
+<progress id="p_bar" value="0" max="1" aria-label="Pareto progress"></progress>
+<div id="p_out"></div>
+</div>
+<div class="card">
+<h2>Heatmaps: success rate</h2>
+<p class="mut">Cells show success rate (successes / feasible trials). Trials that violate the physical bound (initial tilt beyond the static holding limit asin(τmax/G), or a pulse above τmax) are excluded and counted, never scored as controller failure.</p>
+<div class="grid"><label>Controller<select id="h_c"></select></label><label>Trials per cell<select id="h_k"><option>6</option><option selected>10</option><option>20</option></select></label></div>
+<p><button class="pri" id="h_run">Run both heatmaps</button> <button id="h_cancel" disabled>Cancel</button></p>
+<progress id="h_bar" value="0" max="1" aria-label="Heatmap progress"></progress>
+<div id="h_out"></div>
+</div>
+</section>
+
+<section role="tabpanel" id="p-the" aria-labelledby="t-the" hidden>
+<div class="card"><h2>Linearised model, margins and pole map</h2><p class="mut">Uses the payload entered in the Experiment tab.</p><button id="th_run" class="pri">Recompute</button><div id="th_out"></div></div>
+<div class="card" id="th_text"></div>
+</section>
+
+<section role="tabpanel" id="p-val" aria-labelledby="t-val" hidden>
+<div class="card"><h2>Validation</h2>
+<p class="mut">Executable tests of the engine that this page runs. The same suite runs headless in Node: extract the <span class="eq">core-src</span> script and evaluate it with <span class="eq">new Function(text)()</span>, which returns <span class="eq">{E, P, runValidationAll}</span> (see run_validation.js).</p>
+<button class="pri" id="v_run">Run validation</button> <span id="v_sum" aria-live="polite"></span>
+<div class="tw" id="v_out"></div></div>
+</section>
+
+<section role="tabpanel" id="p-wks" aria-labelledby="t-wks" hidden>
+<div class="card"><h2>Worksheet</h2><p class="mut">Eight guided experiments. Hypotheses are predictions to test; the results tables are computed when you press Run. Write your own observation and conclusion; export the worksheet as course-file evidence.</p>
+<button id="w_json">Export worksheet (JSON)</button> <button id="w_prt">Print</button></div>
+<div id="w_out"></div>
+</section>
+</main>
+<div id="report"></div>
+<p class="mut">Balance Lab v2.2.0 · references: Slotine &amp; Li, "On the adaptive control of robot manipulators" (1987); Sanner &amp; Slotine, "Gaussian networks for direct adaptive control" (1992); Lewis, Jagannathan &amp; Yesildirek, <i>Neural Network Control of Robot Manipulators and Nonlinear Systems</i> (1999); Åström &amp; Wittenmark, <i>Adaptive Control</i> (2nd ed.); Franklin, Powell &amp; Workman, <i>Digital Control of Dynamic Systems</i>.</p>
+</div>
+
+<script type="text/plain" id="core-src">
+const MODEL={"xmean": [0.4050766537433937, 0.44843730170184143], "xscale": [0.2302785693081538, 0.08718370229180655], "ymean": [14.617905571622039, 8.854764947874513, 2.256674083466887], "yscale": [4.048938927809969, 2.662523558228614, 0.7026103834214404], "weights": [[[-0.04443579981809621, 0.025570712180728872, -0.10123428209504753, -0.10721344961415123, -0.24976749560226202, -0.2155777364064858, -0.1786435810711322, 0.29023554920660444, 0.2875527757443719, 0.3865252511861994, 0.035531853081795337, 0.334590700229668, 0.16573162831617275, 0.18952134659920958, -0.09414089996977122, 0.3473714735792625], [-0.29917587546790136, 0.19702495304401813, 0.19180958097322828, -0.22788064814673636, 0.27500464202156216, -0.14886388915613558, -0.3011147447810373, 0.3116107213543127, -0.14360989879498642, 0.041042771134463946, -0.22142451353408246, -0.24105878607702444, 0.34556391544451787, 0.36896783790192494, 0.28546849178002, -0.07350099874751198]], [[0.06144661775055964, -0.3921543400829003, -0.18407356578962114, 0.0707033416873081, -0.06863501492792394, 0.01150497710569316, -0.32436258528125245, 0.24046887930238559, 0.4589798435517941, -0.3922042064812816, 0.11644016055965187, 0.1988231944605522, 0.26706832267894937, 0.1606375521336585, 0.43582545195959443, -0.2484877155425734], [-0.2093991911952075, 0.08017188985507799, 0.4443916939038783, 0.04837855657828594, -0.20624873378964756, 0.19224909094002315, -0.286837789497765, 0.11311338567154254, 0.18377997770624208, -0.26845716021644944, 0.21616351221587854, -0.08881383189792727, 0.30346347693647363, 0.022418389356832283, 0.38746117425018883, -0.07024099270382432], [-0.13049154747248715, 0.10091584277950973, -0.23473019355538685, -0.03795468055784234, 0.08498833834489582, -0.16697156754295447, -0.1189251183512706, 0.28472784555164726, -0.1297940286237987, -0.34700657326237155, 0.01830994065639626, 0.16928429989254928, -0.03718826829945115, 0.38552314633068696, -0.050559474995544515, 0.08828247614194215], [0.3942655145555699, -0.37676560342517024, -0.32623576461862797, 0.3703544508221577, -0.10916393204770099, -0.43923880904167706, 0.28727011412336056, -0.03592287334775222, -0.32965970975761444, -0.2833066074009067, -0.08053168188919549, -0.15651242319500536, 0.10648035856882562, -0.04160621958746082, -0.28153962401232113, -0.286415633496506], [-0.1980493136877942, -0.06399442106246948, -0.46904932663419546, -0.4597866014494167, 0.2058835582221442, -0.45530795097588495, 0.1335362430798305, 0.2736326291741004, -0.18161912348145212, -0.1678319196483868, -0.5279731414650267, -0.0051509524575544105, 0.23388731691144787, -0.31468471790926306, -0.24576278951522793, -0.409573593475203], [0.2889632917147819, -0.43032600631028173, -0.2381223759510296, -0.10437721257839822, -0.18870313417650086, 0.009441980735245555, 0.31517928732883044, 0.5232241708812189, -0.1874993242452701, -0.3353139804900687, -0.2701827200483381, 0.3605249598412715, 0.20212694830209815, 0.463500036817772, -0.13328521766803175, -0.050796456223447646], [0.23503900988382811, 0.18800234316041603, 0.16816968592821152, -0.43640455798822336, 0.3538254892802676, -0.2755185043298099, -0.2441017328589753, -0.11153524096198768, 0.33797840257254, 0.1450527374021307, -0.30919578401479314, 0.2520721848885567, -0.007274115706004971, -0.36592861133413546, -0.3543270708462412, -0.22590114851751358], [0.29787929149408277, -0.2646862954792284, 0.23277857031843738, 0.1266722018295613, -0.3897187186565266, -0.14102945094122113, -0.14502320113044537, -0.2942888420816796, -0.4034100972536711, 0.3371727772902954, -0.35021363083685547, -0.4541486341125149, -0.14215827328223646, 0.40593031132478496, 0.5219996469408723, -0.07588968211694996], [0.31107901305154867, 0.09390152030685948, -0.18721831840860947, -0.23777414925190635, 0.5792836150097513, 0.26080689117893757, 0.11233062777247015, -0.080504503262154, 0.0037953811322117325, 0.06472351098514738, -0.14028611020913612, -0.19306381765648722, -0.1362249652165002, 0.0721370579144279, 0.2541847416014488, -0.3782139538826121], [-0.2780630158309152, 0.22123696076807065, -0.30170881935919003, -0.08769838317145394, -0.03547308602374861, -0.147270851678924, -0.16605784860837178, -0.18951846468010206, 0.17160158510880844, -0.16858527971597648, -0.0969308493354872, -0.47162849443464616, -0.4468594504897971, -0.08852543644603801, 0.495529208096722, 0.07955114550764628], [-0.35866485376906226, -0.21227990960586754, -0.35761627772036975, 0.05212644878314825, 0.16366985987575303, 0.17885117840955705, -0.21788868835086225, -0.4692295821942367, 0.05742186735436456, -0.1039635468290362, -0.3693076233007333, -0.00912874785217138, 0.027074988003641685, 0.18649726292133378, -0.4942336937640429, -0.33919861564214726], [-0.32096393668473266, 0.488123711621786, 0.2397786937630646, 0.007267202091357473, -0.22288264348167697, -0.248218170446404, -0.25630900499847864, -0.8936948597453832, 0.31134115533716816, -0.04289491488199158, 0.07938314925825919, 0.3648306268687439, -0.17860468910455368, 0.3726299541509765, 0.02020107271080689, 0.383017222698235], [-0.31498827041687066, 0.23659405936524236, 0.18612097905889619, 0.34682319079072965, -0.16757162593436564, -0.04541528334133675, -0.14119935630109992, 0.5786360952905247, 0.36506509874846604, -0.2523811134089476, -0.026340084721753674, -0.5466896203735755, 0.3590665274292185, 0.3266968810092038, 0.5124057590705758, 0.11957129221305107], [0.0730414579519293, 0.2730876577646689, 0.33392888143316324, -0.21323882043765047, -0.005675771750765756, 0.38159264653809744, -0.4708017169771392, 0.04836769670622232, -0.06271016416624803, -0.10818937298663593, -0.38018962822035823, -0.28738090652913945, -0.14573208280556227, 0.5195610690825493, 0.4032112136238671, 0.19141927969516137], [-0.14873745873291114, -0.10422663669165226, -0.260951499624251, -0.2591454757055283, 0.16920946011057567, -0.3222370196419996, 0.32839802874061585, 0.2628866138757214, 0.06654554064717315, 0.2871703366634902, 0.16555770480439128, -0.32765039455357786, 0.027467399349877682, 0.20142518884897137, 0.3265348583998291, 0.004641281928696454], [-0.07043961957548257, 0.3236694808876141, -0.18047689672863615, 0.35568165988352013, 0.14597822906534702, -0.028182923810011903, -0.30326243681246107, -0.5453037062193782, -0.3585937210154367, 0.2918856807011116, -0.055645677874064395, -0.4394384000365911, 0.29972250102765996, 0.18820577004359015, -0.022513756226873363, 0.06039673568104317]], [[0.06317999461352743, -0.45249286701061, -0.3561875265952787], [0.5479837936637181, 0.22274722172233882, 0.5903138264680515], [0.771434653528133, 0.39773243664002506, 0.01519059361782696], [0.28143317182109473, 0.01471475455179812, 0.5531951755192448], [-0.20711695217188686, -0.186409456975577, -0.7090611561295992], [0.032403021816886396, 0.6368159094392308, -0.0051984013762748065], [-0.4868912314513676, -0.643237458381777, -0.09719304781987294], [-0.6437284577587623, -0.6871396071936599, -0.6359633511041565], [0.12164994463826587, -0.2230888711271949, -0.19561432606769444], [0.5320221872090632, -0.4608444066136193, 0.39011249822076616], [-0.24855001158009352, 0.337624149026022, 0.4996086816060534], [-0.5917666820298454, -0.5699523087484492, -0.486053612059516], [-0.08729327583155397, -0.4270508497684645, -0.1913010881353703], [0.3343924275998711, 0.30699811103786845, 0.8503338640775231], [0.6050180842622083, 0.6661895439581571, 0.8056024454407071], [0.38642147717941827, 0.8257050962852673, 0.16804263890530688]]], "biases": [[-0.4692477104859205, -0.08622158750281735, -0.059695353385088606, 0.24374699498408503, -0.7395947877722481, 0.3286279423644531, 0.3991797430636437, -0.2752044486597778, -0.5505065453722757, -0.42470595276692025, 0.50044253678623, 0.7224651711821528, -0.9437595579785971, -0.6952836943887936, -0.45098820571650916, 0.11236929665286391], [0.2877311906467935, -0.5286843955311198, -0.005760739118668522, 0.28051795311858085, -0.30843159370974305, 0.4194151011890403, 0.008560543579633019, -1.0232299941905931, -0.36981872681134575, 0.1620280966709436, 0.34734920536098063, 0.7355350624244558, -0.4571033083294635, 0.01936246909268481, -0.7427366810661585, -0.20438387626802906], [0.508323282093784, 0.23368676881498784, 0.0403470838034161]], "mae": [0.006547691078915506, 0.0042748817145008165, 0.0011193546589997147], "max_error": [0.038227486168651126, 0.01929870503367681, 0.005017700487326415], "train": 2000, "test": 500, "seed": 73};
+const E=(function(){
+'use strict';
+/* Balance Lab v2 - Phase 1 engine core + validation tests. No DOM. */
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const PL = { M: 1, L: 0.6, g: 9.81, b: 0.08 };
+function phys(m, h) { return { I: PL.M * PL.L * PL.L / 3 + m * h * h, G: PL.g * (PL.M * PL.L / 2 + m * h), b: PL.b }; }
+function pidGains(m, h) { const { I, G, b } = phys(m, h); return [G + 48.24 * I, 43.2 * I, 11.4 * I - b]; } // (s+1.2)(s^2+10.2s+36)
+
+function rk4(f, t, x, dt) {
+  const n = x.length, add = (a, k, c) => a.map((v, i) => v + c * k[i]);
+  const k1 = f(t, x), k2 = f(t + dt / 2, add(x, k1, dt / 2)), k3 = f(t + dt / 2, add(x, k2, dt / 2)), k4 = f(t + dt, add(x, k3, dt));
+  const o = new Array(n); for (let i = 0; i < n; i++) o[i] = x[i] + dt * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6; return o;
+}
+const clip = (v, l, h) => Math.max(l, Math.min(h, v));
+
+/* ---- v1-compat simulation (ideal torque, no noise, dt = 5 ms, ZOH, conditional anti-windup) ---- */
+function v1sim(s, gains) {
+  const dt = 0.005, T = 8, N = Math.round(T / dt), { I, G, b } = phys(s.mass, s.height), [kp, ki, kd] = gains;
+  let th = s.initial * D2R, w = 0, z = 0, work = 0, failed = false, tEnd = 0, sq = 0, cnt = 0, peak = 0; const rows = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i * dt, raw = -kp * th + ki * z - kd * w, u = clip(raw, -s.limit, s.limit), d = (i >= 500 && i < 550) ? s.pulse : 0;
+    rows.push({ t, th, w, u }); sq += th * th; cnt++; peak = Math.max(peak, Math.abs(th)); tEnd = t;
+    if (Math.abs(th) >= Math.PI / 2) { failed = true; break; }
+    if (i === N) break;
+    const x = rk4((tt, y) => [y[1], (G * Math.sin(y[0]) - b * y[1] + u + d) / I], t, [th, w], dt), e = -th;
+    if (raw === u || (raw > s.limit && e < 0) || (raw < -s.limit && e > 0)) z += e * dt;
+    work += Math.abs(u * (x[0] - th)); th = x[0]; w = x[1];
+  }
+  let rec = null;
+  if (!failed) {
+    let last = -1; for (let j = rows.length - 1; j >= 0; j--) { const r = rows[j]; if (r.t >= 2.75 && (Math.abs(r.th) > 2 * D2R || Math.abs(r.w) > 5 * D2R)) { last = j; break; } }
+    const idx = Math.max(550, last + 1); if (idx < rows.length && rows[idx].t <= T - 0.25) rec = rows[idx].t - 2.75;
+  }
+  return { failed, tEnd, peak: peak * R2D, rms: Math.sqrt(sq / cnt) * R2D, work, rec };
+}
+
+/* ---- legacy MLP (2-16-16-3) ---- */
+function mlp(MODEL, m, h) {
+  let x = [m, h].map((v, i) => (v - MODEL.xmean[i]) / MODEL.xscale[i]);
+  for (let k = 0; k < MODEL.weights.length; k++) {
+    const w = MODEL.weights[k], last = k === MODEL.weights.length - 1;
+    x = MODEL.biases[k].map((bv, j) => { const y = bv + x.reduce((s, a, i) => s + a * w[i][j], 0); return last ? y : Math.tanh(y); });
+  }
+  return x.map((v, i) => v * MODEL.yscale[i] + MODEL.ymean[i]);
+}
+
+/* ---- PRNG ---- */
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gaussArray(seed, n) { const r = mulberry32(seed), o = new Float64Array(n); for (let i = 0; i < n; i += 2) { const u1 = Math.max(r(), 1e-300), u2 = r(), m = Math.sqrt(-2 * Math.log(u1)); o[i] = m * Math.cos(2 * Math.PI * u2); if (i + 1 < n) o[i + 1] = m * Math.sin(2 * Math.PI * u2); } return o; }
+
+/* ---- misc maths ---- */
+function wilson(k, n, z = 1.959964) { const p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), a = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - a) / d, (c + a) / d]; }
+function cubicRoots(c) { // Durand-Kerner; c = [a3,a2,a1,a0]
+  const a = c.slice(1).map(v => v / c[0]); let r = [[1, 0], [0.4, 0.9], [-0.7, 0.5]].map(([x, y]) => [x * 5, y * 5]);
+  const mul = (p, q) => [p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]], sub = (p, q) => [p[0] - q[0], p[1] - q[1]], dv = (p, q) => { const d = q[0] * q[0] + q[1] * q[1]; return [(p[0] * q[0] + p[1] * q[1]) / d, (p[1] * q[0] - p[0] * q[1]) / d]; };
+  for (let it = 0; it < 500; it++) for (let i = 0; i < 3; i++) {
+    const x = r[i]; let p = [1, 0]; for (const co of [a[0], a[1], a[2]]) { p = mul(p, x); p[0] += co; }
+    let q = [1, 0]; for (let j = 0; j < 3; j++) if (j !== i) q = mul(q, sub(x, r[j])); r[i] = sub(x, dv(p, q));
+  } return r;
+}
+function jacAnalytic(I, G, b, tc, eps) { return [[0, 1], [G / I, -(b + tc / eps) / I]]; }
+function jacNumeric(I, G, b, tc, eps, h = 1e-6) {
+  const f = x => [x[1], (G * Math.sin(x[0]) - b * x[1] - tc * Math.tanh(x[1] / eps)) / I], J = [[0, 0], [0, 0]];
+  for (let j = 0; j < 2; j++) { const p = [0, 0], m = [0, 0]; p[j] = h; m[j] = -h; const fp = f(p), fm = f(m); for (let i = 0; i < 2; i++) J[i][j] = (fp[i] - fm[i]) / (2 * h); } return J;
+}
+
+/* ---- L2 (Slotine-Li) Lyapunov check, continuous-law, no noise/sat/delay ---- */
+function lyapunovL2(m, h, th0, dt, T) {
+  const tr = phys(m, h), n = phys(0, h), lam = 4, K = 2, Gam = [0.5, 0.5, 0.5], at = [tr.I, tr.b, tr.G];
+  const f = (t, x) => { const [th, w, a1, a2, a3] = x, s = w + lam * th, Y = [-lam * w, w, -Math.sin(th)], u = Y[0] * a1 + Y[1] * a2 + Y[2] * a3 - K * s;
+    return [w, (tr.G * Math.sin(th) - tr.b * w + u) / tr.I, -Gam[0] * Y[0] * s, -Gam[1] * Y[1] * s, -Gam[2] * Y[2] * s]; };
+  const V = x => { const s = x[1] + lam * x[0]; let v = 0.5 * tr.I * s * s; for (let i = 0; i < 3; i++) v += 0.5 * (x[2 + i] - at[i]) ** 2 / Gam[i]; return v; };
+  let x = [th0, 0, n.I, n.b, n.G], V0 = V(x), Vp = V0, maxInc = 0, Vend; const N = Math.round(T / dt);
+  for (let i = 0; i < N; i++) { x = rk4(f, i * dt, x, dt); const v = V(x); maxInc = Math.max(maxInc, v - Vp); Vp = v; }
+  return { V0, Vend: Vp, maxInc, ratio: maxInc / V0 };
+}
+
+/* ---- Validation suite ---- */
+function runValidation(MODEL) {
+  const out = [], T = (id, name, val, tol, pass, note) => out.push({ id, name, val, tol, pass, note: note || '' });
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  // 1 v1 regression
+  const nom = { mass: 0, height: 0.6, initial: 8, pulse: 1.5, limit: 12 }, hv = { ...nom, mass: 0.55 }, lim = { mass: 0.8, height: 0.6, initial: 16, pulse: 4, limit: 3 };
+  const cases = [['Nominal / Fixed', nom, pidGains(0, .6), [9.32, 2.18, 1.14, 0.378]], ['Heavy / Fixed', hv, pidGains(0, .6), [12.23, 5.20, 4.67, 0.972]], ['Heavy / Model', hv, pidGains(.55, .6), [8.00, 1.37, 0.49, 0.222]]];
+  for (const [nm, s, g, ex] of cases) { const r = v1sim(s, g), v = [r.peak, r.rms, r.rec === null ? NaN : r.rec, r.work], tol = [0.01, 0.01, 0.01, 0.001];
+    T('1', 'v1 ' + nm, v.map(x => x.toFixed(3)).join(' / '), 'exp ' + ex.join(' / ') + ' +-(.01,.01,.01,.001)', v.every((x, i) => near(x, ex[i], tol[i]))); }
+  const lg = [pidGains(0, .6), mlp(MODEL, .8, .6), pidGains(.8, .6)].map(g => v1sim(lim, g));
+  T('1', 'v1 Torque-limited: all fall', lg.map(r => (r.failed ? 'fell ' : 'held ') + r.peak.toFixed(1) + 'deg').join(', '), 'all fall, peak ~90', lg.every(r => r.failed && r.peak >= 89));
+  { const { G } = phys(.8, .6), lim_ = Math.asin(3 / G) * R2D; T('1', 'Static holding limit asin(3/G)', `G=${G.toFixed(3)}, ${lim_.toFixed(2)} deg`, 'G=7.65, 23.08 deg', near(G, 7.65, 0.005) && near(lim_, 23.08, 0.005)); }
+  // 2 RK4 order
+  { const { I, G, b } = phys(0, .6), f = (t, x) => [x[1], (G * Math.sin(x[0]) - b * x[1] + 0.3 * Math.sin(2 * t)) / I];
+    const solve = dt => { let x = [0.1, 0]; const n = Math.round(1 / dt); for (let i = 0; i < n; i++) x = rk4(f, i * dt, x, dt); return x[0]; };
+    const ref = solve(0.02 / 64), e1 = Math.abs(solve(0.02) - ref), e2 = Math.abs(solve(0.01) - ref), e3 = Math.abs(solve(0.005) - ref);
+    T('2', 'RK4 error ratio (dt->dt/2)', `${(e1 / e2).toFixed(2)}, ${(e2 / e3).toFixed(2)}`, '16 +-2', near(e1 / e2, 16, 2) && near(e2 / e3, 16, 2)); }
+  // 3 energy
+  { const { I, G } = phys(0, .6), f = (t, x) => [x[1], G * Math.sin(x[0]) / I], E = x => 0.5 * I * x[1] ** 2 + G * Math.cos(x[0]); let x = [0.2, 0]; const E0 = E(x); let md = 0;
+    for (let i = 0; i < 5000; i++) { x = rk4(f, i * 1e-3, x, 1e-3); md = Math.max(md, Math.abs(E(x) - E0) / Math.abs(E0)); }
+    T('3', 'Energy drift, 5 s @1 kHz', md.toExponential(2), '< 1e-8', md < 1e-8); }
+  // 4 pole placement (cubic roots vs targets)
+  { let worst = 0; for (let k = 0; k < 50; k++) { const m = 0.8 * ((k * 0.6180339) % 1), h = 0.3 + 0.3 * ((k * 0.7548777) % 1), { I, G, b } = phys(m, h), [kp, ki, kd] = pidGains(m, h);
+      const r = cubicRoots([I, b + kd, kp - G, ki]).sort((p, q) => p[1] - q[1]), t = [[-5.1, -Math.sqrt(36 - 5.1 * 5.1)], [-1.2, 0], [-5.1, Math.sqrt(36 - 5.1 * 5.1)]];
+      r.forEach((z, i) => { worst = Math.max(worst, Math.hypot(z[0] - t[i][0], z[1] - t[i][1])); }); }
+    T('4', 'Pole placement, 50 (m,h) samples', 'max err ' + worst.toExponential(2), '< 1e-9', worst < 1e-9, 'im(-5.1+-j) = sqrt(36-5.1^2)=' + Math.sqrt(36 - 26.01).toFixed(4)); }
+  // 5 Jacobian
+  { let worst = 0; for (const [m, h] of [[0, .6], [.55, .6], [.8, .3], [.3, .45]]) { const { I, G, b } = phys(m, h), A = jacAnalytic(I, G, b, 0.03, 0.05), N_ = jacNumeric(I, G, b, 0.03, 0.05); for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) worst = Math.max(worst, Math.abs(A[i][j] - N_[i][j])); }
+    T('5', 'Jacobian analytic vs central diff', worst.toExponential(2), '< 1e-6', worst < 1e-6, 'friction slope tau_c/eps included'); }
+  // 6 Lyapunov (L2)
+  { const r = lyapunovL2(0.55, 0.6, 0.3, 2e-4, 10); T('6', 'L2 Lyapunov: max step increase / V0', `${r.ratio.toExponential(2)} (V0=${r.V0.toFixed(4)}, Vend=${r.Vend.toExponential(2)})`, '<= 1e-6', r.ratio <= 1e-6); }
+  // 7 MLP parity
+  { const mx = [0, 0, 0]; for (let m = 0; m <= 0.8001; m += 0.05) for (let h = 0.3; h <= 0.6001; h += 0.05) { const a = pidGains(m, h), p = mlp(MODEL, m, h); for (let i = 0; i < 3; i++) mx[i] = Math.max(mx[i], Math.abs(p[i] - a[i]) / Math.abs(a[i])); }
+    T('7', 'MLP max rel. gain error (Kp/Ki/Kd, %)', mx.map(v => (v * 100).toFixed(2)).join(' / '), '<= 1 each; v1: .39/.72/.81', mx.every(v => v <= 0.01)); }
+  // 8 determinism
+  { const a = gaussArray(7, 4000), b2 = gaussArray(7, 4000), c = gaussArray(8, 4000); let same = true; for (let i = 0; i < a.length; i++) if (a[i] !== b2[i]) same = false;
+    const big = gaussArray(1, 200000); let mu = 0, v = 0; big.forEach(x => mu += x); mu /= big.length; big.forEach(x => v += (x - mu) ** 2); v /= big.length;
+    T('8', 'Same seed -> bit-identical; different seed differs', `identical=${same}, differs=${a[0] !== c[0]}`, 'true / true', same && a[0] !== c[0]);
+    T('8', 'Box-Muller moments (n=2e5)', `mean ${mu.toFixed(4)}, var ${v.toFixed(4)}`, '|mean|<.01, |var-1|<.02', Math.abs(mu) < 0.01 && Math.abs(v - 1) < 0.02);
+    T('8', 'All controllers receive identical noise arrays', 'not run', 'needs Phase 2 runner', null); }
+  // 9 Wilson
+  { const [lo, hi] = wilson(8, 10); T('9', 'Wilson 8/10', `[${lo.toFixed(3)}, ${hi.toFixed(3)}]`, '[0.490, 0.943] +-5e-4', near(lo, 0.490, 5e-4) && near(hi, 0.943, 5e-4)); }
+  // 10 Kalman / motor
+  T('10', 'Kalman NEES; motor torque-speed line', 'not run', 'needs Phase 2 sensors/motor', null);
+  return out;
+}
+
+return { cubicRoots, phys, pidGains, rk4, v1sim, mlp, mulberry32, gaussArray, wilson, runValidation, lyapunovL2 };
+
+})();
+const P=(function(E){
+'use strict';
+/* Balance Lab v2 - Phase 2: runner, sensors, actuators, controllers, Monte Carlo, Pareto. */
+
+const { phys, wilson, mulberry32, gaussArray } = E;
+const D2R = Math.PI / 180, R2D = 180 / Math.PI, EPS = 0.05;
+const clip = (v, l, h) => v < l ? l : v > h ? h : v;
+
+/* ---------- hardware spec table (all stated in the UI) ---------- */
+const SPEC = {
+  Ts: 0.005, sub: 5,                       // controller 200 Hz, plant RK4 1 kHz, one-sample computation delay
+  cpr: 4096, sigEfrac: 0.5,                // encoder counts/rev (post-decode); additive noise sigma = 0.5 count
+  NDdeg: 0.01, qb: 1e-4, sigB0: 0.005,     // gyro noise density deg/s/sqrt(Hz); bias RW rad/s/sqrt(s); initial bias sigma rad/s
+  tauA: 0.010, rateK: 20,                  // actuator A: lag [s], rate limit = rateK*limit [N.m/s]
+  motor: { R: 1.2, L: 1.5e-3, Kt: 0.035, Ke: 0.035, N: 50, eta: 0.85, Vmax: 24, Imax: 14, Kpi: 1.0 }
+};
+SPEC.q = 2 * Math.PI / SPEC.cpr; SPEC.sigE = SPEC.sigEfrac * SPEC.q; SPEC.ND = SPEC.NDdeg * D2R; SPEC.sigG = SPEC.ND / Math.sqrt(SPEC.Ts);
+const KF = { // Q, R derived from sensor specs
+  Rm: SPEC.sigE ** 2 + SPEC.q ** 2 / 12,
+  Q: (() => { const Ts = SPEC.Ts, qb2 = SPEC.qb ** 2; return [[SPEC.ND ** 2 * Ts + qb2 * Ts ** 3 / 3, -qb2 * Ts ** 2 / 2], [-qb2 * Ts ** 2 / 2, qb2 * Ts]]; })()
+};
+
+/* ---------- trial (scenario + common random numbers) ---------- */
+function makeTrial(seed, o = {}) {
+  const r = mulberry32(seed), U = (a, b) => a + (b - a) * r();
+  const T = o.T || 12, m1 = U(0, 0.8), h1 = U(0.3, 0.6), tc = U(0.01, 0.06), tS = U(2.5, 3.5), th0 = U(-6, 6) * D2R, pOff = U(0.5, 1.5), pAmp = U(1, 2.5) * (r() < 0.5 ? -1 : 1);
+  const tr = { seed, T, m0: o.m0 ?? 0, m1: o.m1 ?? m1, h1: o.h1 ?? h1, h0: o.h0 ?? 0.6, tc: o.tc ?? tc, tS: o.tS ?? tS, th0: o.th0 ?? th0, limit: o.limit ?? 12 };
+  tr.pulses = o.pulses ?? [{ t: tr.tS + pOff, dur: 0.25, amp: pAmp }];
+  const pe = tr.pulses.length ? Math.max(...tr.pulses.map(p => p.t + p.dur)) : tr.tS;
+  tr.lean = o.lean === undefined ? { kind: 'sine', amp: 3 * D2R, f: 0.4, t0: pe + 2.75 } : o.lean;
+  const K = Math.ceil(T / SPEC.Ts) + 3;
+  tr.noise = { ne: gaussArray(seed * 7 + 1, K), ng: gaussArray(seed * 7 + 2, K), nb: gaussArray(seed * 7 + 3, K), b0: SPEC.sigB0 * gaussArray(seed * 7 + 4, 2)[0] };
+  tr.P = [phys(tr.m0, tr.h0), phys(tr.m1, tr.h1)];
+  return tr;
+}
+function refAt(tr, t) {
+  const L = tr.lean; if (!L || t < L.t0) return [0, 0, 0]; const s = t - L.t0;
+  if (L.kind === 'square') return [Math.floor(s * L.f * 2) % 2 === 0 ? L.amp : -L.amp, 0, 0];
+  const w = 2 * Math.PI * L.f; return [L.amp * Math.sin(w * s), L.amp * w * Math.cos(w * s), -L.amp * w * w * Math.sin(w * s)];
+}
+function feasibility(tr) {
+  const G = tr.P[1].G, hold = tr.limit < G ? Math.asin(tr.limit / G) : Infinity, pk = tr.pulses.reduce((a, p) => Math.max(a, Math.abs(p.amp)), 0);
+  const reasons = []; if (Math.abs(tr.th0) > hold) reasons.push('initial tilt beyond static holding limit'); if (pk > tr.limit) reasons.push('pulse exceeds actuator limit');
+  return { hold: hold * R2D, infeasible: reasons.length > 0, reasons };
+}
+
+/* ---------- design helpers ---------- */
+function design(I, G, b, s = 1) { return [G + 48.24 * s * s * I, 43.2 * s ** 3 * I, 11.4 * s * I - b]; } // (s+1.2s)(s^2+10.2s s+36 s^2)
+const NOM = phys(0, 0.6), MID = phys(0.4, 0.45), SIGT = 2.0;
+
+/* ---------- controllers (all: theta_hat, omega_hat, 200 Hz, same clip + anti-windup policy) ---------- */
+function mkPID(name, cls, about, gainsFn, o = {}) {
+  let z = 0, wf = 0, init = false; const a = o.tauD > 0 ? SPEC.Ts / (o.tauD + SPEC.Ts) : 1;
+  return { name, cls, about, step(m) {
+    const [kp, ki, kd] = gainsFn(m), e = m.th - m.ref, wr = m.w - m.refd; if (!init) { wf = wr; init = true; } wf += a * (wr - wf);
+    const raw = -kp * e + ki * z - kd * wf, u = clip(raw, -m.limit, m.limit), er = -e;
+    if (raw === u || (raw > m.limit && er < 0) || (raw < -m.limit && er > 0)) z += er * SPEC.Ts; // conditional anti-windup (v1 policy)
+    return { u, sat: raw !== u }; } };
+}
+function mkCT(name, cls, about, sigma) { // computed torque with TRUE parameters + integral (oracle reference)
+  let z = 0; const kd = 11.4 * sigma, kp = 48.24 * sigma ** 2, ki = 43.2 * sigma ** 3;
+  return { name, cls, about, step(m) { const p = m.tp, e = m.th - m.ref, v = m.refdd - kd * (m.w - m.refd) - kp * e - ki * z;
+    const raw = p.I * v + p.b * m.w - p.G * Math.sin(m.th) + p.tc * Math.tanh(m.w / EPS), u = clip(raw, -m.limit, m.limit);
+    if (raw === u) z += e * SPEC.Ts; return { u, sat: raw !== u }; } };
+}
+const LAM = 4, KS = 1.5;
+function sTerms(m) { const thrd = m.refd - LAM * (m.th - m.ref), thrdd = m.refdd - LAM * (m.w - m.refd); return { s: m.w - thrd, thrdd }; }
+const RB = { nx: 7, nv: 7, thMax: 0.5, wMax: 2.0, Wmax: 8, sigma: 0.01 };
+function mkL1(name, gamma) {
+  const c1 = [], c2 = []; for (let i = 0; i < RB.nx; i++) { c1.push(-RB.thMax + 2 * RB.thMax * i / (RB.nx - 1)); c2.push(-RB.wMax + 2 * RB.wMax * i / (RB.nv - 1)); }
+  const sw1 = 2 * RB.thMax / (RB.nx - 1), sw2 = 2 * RB.wMax / (RB.nv - 1), W = new Float64Array(RB.nx * RB.nv), phi = new Float64Array(RB.nx * RB.nv), g1 = new Float64Array(RB.nx), g2 = new Float64Array(RB.nv);
+  const c = { name, cls: 'Learning-based', about: gamma > 0 ? 'learns: lumped uncertainty f(theta,omega) via 7x7 RBF, W(0)=0. assumes: nominal I0,b0,G0 (no payload), smooth f on compact set' : 'adaptation OFF (gamma=0): nominal computed torque + K s',
+    step(m) {
+      const x1 = clip(m.th, -RB.thMax, RB.thMax), x2 = clip(m.w, -RB.wMax, RB.wMax); for (let i = 0; i < RB.nx; i++) { const d = (x1 - c1[i]) / sw1; g1[i] = Math.exp(-0.5 * d * d); const e = (x2 - c2[i]) / sw2; g2[i] = Math.exp(-0.5 * e * e); }
+      let wp = 0; for (let i = 0; i < RB.nx; i++) for (let j = 0; j < RB.nv; j++) { const k = i * RB.nv + j; phi[k] = g1[i] * g2[j]; wp += W[k] * phi[k]; }
+      const { s, thrdd } = sTerms(m), raw = NOM.I * thrdd + NOM.b * m.w - NOM.G * Math.sin(m.th) - KS * s - wp, u = clip(raw, -m.limit, m.limit), sat = raw !== u;
+      if (gamma > 0 && !sat) for (let k = 0; k < W.length; k++) W[k] = clip(W[k] + SPEC.Ts * gamma * (phi[k] * s - RB.sigma * W[k]), -RB.Wmax, RB.Wmax);
+      c.last = { wphi: wp }; return { u, sat }; },
+    dbg() { let n = 0; for (const v of W) n += v * v; return { normW: Math.sqrt(n), wphi: c.last ? c.last.wphi : 0 }; } };
+  return c;
+}
+const L2B = { lo: [0.05, 0, 0.5], hi: [0.8, 0.8, 14] }, L2G = [0.05, 0.5, 5];
+function mkL2(name, gscale) {
+  const ah = [NOM.I, NOM.b, NOM.G], G = L2G.map(v => v * gscale);
+  const c = { name, cls: 'Learning-based', about: gscale > 0 ? 'learns: a_hat=[I,b,G] (Slotine-Li), prior = no-payload values. assumes: structure I th\'\'=G sin th - b th\' + tau, no unmodelled friction' : 'adaptation OFF (Gamma=0): nominal computed torque + K s',
+    step(m) { const { s, thrdd } = sTerms(m), Y = [thrdd, m.w, -Math.sin(m.th)], raw = Y[0] * ah[0] + Y[1] * ah[1] + Y[2] * ah[2] - KS * s, u = clip(raw, -m.limit, m.limit), sat = raw !== u;
+      if (gscale > 0 && !sat) for (let i = 0; i < 3; i++) ah[i] = clip(ah[i] - SPEC.Ts * G[i] * Y[i] * s, L2B.lo[i], L2B.hi[i]); return { u, sat }; },
+    dbg() { return { ah: ah.slice() }; } };
+  return c;
+}
+const GL1 = 20, MLPREF = { model: null };
+const FAM = { // factories: fresh state every run (weights/estimates restart from the stated prior)
+  C1: (k = 1) => mkPID('C1 PID nominal', 'Classical', 'tuned for no payload; learns nothing', () => design(NOM.I, NOM.G, NOM.b, k), { tauD: 0.01 }),
+  C2: (k = 1) => mkPID('C2 PID robust', 'Classical', 'tuned for mid payload (0.4 kg @ 0.45 m); learns nothing', () => design(MID.I, MID.G, MID.b, k), { tauD: 0.01 }),
+  C2T: (k = 1) => mkPID('C2T PID tuned', 'Classical', 'C2 gains at bandwidth scale ' + SIGT + ' (largest scale with worst-case phase margin >= 35 deg on 4 corner plants, chosen on seed 9001); learns nothing', () => design(MID.I, MID.G, MID.b, SIGT * k), { tauD: 0.01 }),
+  C3: (k = 1) => mkPID('C3 PID scheduled (oracle)', 'Model-based', 'needs TRUE m,h (not realisable when unknown)', m => design(m.tp.I, m.tp.G, m.tp.b, k), { tauD: 0.01 }),
+  C4: () => { let key = '', g = null; return mkPID('C4 Legacy MLP', 'Learning-based (offline)', 'pretrained on synthetic formula targets; needs TRUE m,h as inputs', m => { const kk = m.tp.m + ',' + m.tp.h; if (kk !== key) { key = kk; g = E.mlp(MLPREF.model, m.tp.m, m.tp.h); } return g; }, { tauD: 0.01 }); },
+  R: (k = 1) => mkCT('R computed torque (oracle)', 'Model-based (reference)', 'true I,G,b and friction + integral; not realisable', k),
+  L1: (k = 1) => mkL1('L1 RBF adaptive', GL1 * k),
+  L2: (k = 1) => mkL2("L2 Slotine-Li adaptive", 256 * k),
+  N0: () => mkL1('N0 adaptation OFF (L1=L2 ablation)', 0)
+};
+
+/* ---------- simulator ---------- */
+function simulate(tr, ctrl, cfg = {}) {
+  const compat = cfg.mode === 'v1compat', ideal = compat || cfg.sensors === 'ideal', motor = cfg.act === 'B' && !compat, T = cfg.T || tr.T;
+  const Ts = SPEC.Ts, sub = compat ? 1 : SPEC.sub, dt = Ts / sub, N = Math.round(T / Ts), nz = tr.noise, M = SPEC.motor, kt = M.eta * M.N * M.Kt;
+  const aL = 1 - Math.exp(-dt / SPEC.tauA), rl = SPEC.rateK * tr.limit * dt;
+  let th = tr.th0, w = 0, tau = 0, ur = 0, ic = 0, pend = 0, bias = nz.b0, thPrev = th, wPrev = 0;
+  let xh = [0, 0], P = [[KF.Rm, 0], [0, SPEC.sigB0 ** 2]], first = true, digest = 0, nees = cfg.nees ? [] : null;
+  const A = { th: new Float64Array(N + 1), w: new Float64Array(N + 1), e: new Float64Array(N + 1), u: new Float64Array(N + 1), sat: new Uint8Array(N + 1) }; let n = 0, failed = false, tFall = null;
+  for (let k = 0; k <= N; k++) {
+    const t = k * Ts; let thh, wh;
+    if (ideal) { thh = th; wh = w; } else {
+      if (k > 0) bias += SPEC.qb * Math.sqrt(Ts) * nz.nb[k];
+      const gy = (k > 0 ? (th - thPrev) / Ts : w) + bias + SPEC.sigG * (cfg.noiseScale || 1) * nz.ng[k], enc = SPEC.q * Math.round((th + SPEC.sigE * (cfg.noiseScale || 1) * nz.ne[k]) / SPEC.q); digest += nz.ne[k] + nz.ng[k] + nz.nb[k];
+      if (first) { xh = [enc, 0]; first = false; } else {
+        const x0 = xh[0] + Ts * (gy - xh[1]), x1 = xh[1]; // predict (F=[[1,-Ts],[0,1]])
+        const Pp = [[P[0][0] - Ts * (P[1][0] + P[0][1]) + Ts * Ts * P[1][1] + KF.Q[0][0], P[0][1] - Ts * P[1][1] + KF.Q[0][1]], [0, P[1][1] + KF.Q[1][1]]]; Pp[1][0] = Pp[0][1];
+        const S = Pp[0][0] + KF.Rm, K0 = Pp[0][0] / S, K1 = Pp[1][0] / S, y = enc - x0; xh = [x0 + K0 * y, x1 + K1 * y];
+        P = [[(1 - K0) * Pp[0][0], (1 - K0) * Pp[0][1]], [Pp[1][0] - K1 * Pp[0][0], Pp[1][1] - K1 * Pp[0][1]]]; P[0][1] = P[1][0] = 0.5 * (P[0][1] + P[1][0]);
+      }
+      thh = xh[0]; wh = gy - xh[1]; thPrev = th;
+      if (nees) { const d0 = xh[0] - th, d1 = xh[1] - bias, det = P[0][0] * P[1][1] - P[0][1] ** 2; nees.push((d0 * d0 * P[1][1] - 2 * d0 * d1 * P[0][1] + d1 * d1 * P[0][0]) / det); }
+    }
+    const [rf, rd, rdd] = refAt(tr, t), tp = t >= tr.tS ? tr.P[1] : tr.P[0], tpp = { I: tp.I, G: tp.G, b: tp.b, tc: tr.tc, m: t >= tr.tS ? tr.m1 : tr.m0, h: t >= tr.tS ? tr.h1 : tr.h0 };
+    const out = ctrl.step({ th: thh, w: wh, ref: rf, refd: rd, refdd: rdd, limit: tr.limit, t, tp: tpp });
+    A.th[k] = th; A.w[k] = w; A.e[k] = th - rf; A.u[k] = out.u; A.sat[k] = out.sat ? 1 : 0; n = k + 1;
+    if (Math.abs(th) >= Math.PI / 2) { failed = true; tFall = t; break; }
+    if (k === N) break;
+    const uc = compat ? out.u : pend; pend = out.u;
+    for (let s = 0; s < sub; s++) {
+      const ts = t + s * dt; let d = 0; for (const p of tr.pulses) if (ts >= p.t && ts < p.t + p.dur) d += p.amp;
+      if (!motor) {
+        let Tq; if (compat) Tq = uc; else { ur += clip(clip(uc, -tr.limit, tr.limit) - ur, -rl, rl); tau += aL * (ur - tau); Tq = tau; }
+        const I = tp.I, G = tp.G, b = tp.b, c = tr.tc, f = (a, v) => (G * Math.sin(a) - b * v - c * Math.tanh(v / EPS) + Tq + d) / I;
+        const k1a = w, k1w = f(th, w), k2a = w + dt * k1w / 2, k2w = f(th + dt * k1a / 2, w + dt * k1w / 2), k3a = w + dt * k2w / 2, k3w = f(th + dt * k2a / 2, w + dt * k2w / 2), k4a = w + dt * k3w, k4w = f(th + dt * k3a, w + dt * k3w);
+        th += dt * (k1a + 2 * k2a + 2 * k3a + k4a) / 6; w += dt * (k1w + 2 * k2w + 2 * k3w + k4w) / 6;
+      } else {
+        const imax = Math.min(M.Imax, tr.limit / kt), icm = clip(uc / kt, -imax, imax), V = clip(M.R * icm + M.Ke * M.N * w + M.Kpi * (icm - ic), -M.Vmax, M.Vmax), I = tp.I, G = tp.G, b = tp.b, c = tr.tc;
+        const f = x => [x[1], (G * Math.sin(x[0]) - b * x[1] - c * Math.tanh(x[1] / EPS) + kt * x[2] + d) / I, (V - M.R * x[2] - M.Ke * M.N * x[1]) / M.L];
+        const x = E.rk4((tt, y) => f(y), ts, [th, w, ic], dt); th = x[0]; w = x[1]; ic = x[2];
+      }
+    }
+  }
+  return { A, n, failed, tFall, digest, nees, ctrl, tr };
+}
+
+/* ---------- metrics ---------- */
+function metrics(run, cfg = {}) {
+  const { A, n, tr } = run, Ts = SPEC.Ts, i0 = Math.round(tr.tS / Ts), o = {};
+  o.failed = run.failed; o.tFall = run.tFall; let s2 = 0, pk = 0, itae = 0, u2 = 0, tv = 0, sat = 0, c = 0;
+  for (let k = i0; k < n; k++) { const e = A.e[k]; s2 += e * e; pk = Math.max(pk, Math.abs(e)); itae += (k - i0) * Ts * Math.abs(e) * Ts; u2 += A.u[k] * A.u[k] * Ts; if (k > i0) tv += Math.abs(A.u[k] - A.u[k - 1]); sat += A.sat[k]; c++; }
+  o.rms = Math.sqrt(s2 / c) * R2D; o.peak = pk * R2D; o.itae = itae; o.u2 = u2; o.tv = tv; o.satFrac = sat / c;
+  const pe = tr.pulses.length ? Math.max(...tr.pulses.map(p => p.t + p.dur)) : null;
+  if (pe !== null && !run.failed) { const a = Math.round(pe / Ts), b = Math.min(n - 1, Math.round((tr.lean ? tr.lean.t0 : tr.T) / Ts)); let pk2 = 0; for (let k = a; k <= b; k++) pk2 = Math.max(pk2, Math.abs(A.e[k]));
+    const band = Math.max(0.02 * pk2, 0.25 * D2R); let last = -1; for (let k = a; k <= b; k++) if (Math.abs(A.e[k]) > band) last = k; o.settle = last === b ? null : (last < 0 ? 0 : (last + 1 - a) * Ts); } else o.settle = null;
+  const w1 = Math.max(i0, n - 200); let me = 0; for (let k = w1; k < n; k++) me += Math.abs(A.e[k]); me /= (n - w1);
+  o.success = !run.failed && pk <= 25 * D2R && me <= 2 * D2R; o.lastMAE = me * R2D;
+  return o;
+}
+function noiseSens(tr, make, cfg0 = {}) { // RMS(u_noisy - u_ideal sensors) on quiet run at final payload, no events
+  const q = { ...tr, th0: 0, tS: 0, pulses: [], lean: null, T: 3, P: [tr.P[1], tr.P[1]], m0: tr.m1, h0: tr.h1 }, a = simulate(q, make(), { T: 3, noiseScale: cfg0.noiseScale }), b = simulate(q, make(), { T: 3, sensors: 'ideal' });
+  let s = 0, c = 0; for (let k = 100; k < a.n && k < b.n; k++) { s += (a.A.u[k] - b.A.u[k]) ** 2; c++; } return Math.sqrt(s / c);
+}
+
+/* ---------- statistics ---------- */
+function quant(a, p) { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y), i = (s.length - 1) * p, l = Math.floor(i), h = Math.ceil(i); return s[l] + (s[h] - s[l]) * (i - l); }
+const MET = ['rms', 'peak', 'itae', 'settle', 'u2', 'tv', 'satFrac', 'noiseU'];
+function mcNew(names) { const res = {}; names.forEach(k => res[k] = { rows: [], nOK: 0, nFail: 0, nInfeas: 0 }); return res; }
+function mcTrial(res, tr, makers, cfg) {
+  const fe = feasibility(tr);
+  for (const k of Object.keys(makers)) { const r = res[k]; if (fe.infeasible) { r.nInfeas++; continue; }
+    const run = simulate(tr, makers[k](), cfg), m = metrics(run); if (cfg.noiseSens !== false && !run.failed) m.noiseU = noiseSens(tr, makers[k], cfg); r.rows.push(m); if (m.success) r.nOK++; if (m.failed) r.nFail++; }
+}
+function mcFinal(res) {
+  for (const k of Object.keys(res)) { const r = res[k], n = r.rows.length; r.n = n; r.rate = n ? r.nOK / n : NaN; r.ci = n ? wilson(r.nOK, n) : [NaN, NaN]; r.stat = {};
+    for (const m of MET) { const v = r.rows.filter(x => !x.failed && x[m] != null && !Number.isNaN(x[m])).map(x => x[m]); r.stat[m] = { n: v.length, p50: quant(v, 0.5), p5: quant(v, 0.05), p95: quant(v, 0.95) }; } }
+  return res;
+}
+function runMC({ N = 100, seed = 1, makers, scen = {}, cfg = {}, progress, cancelled }) {
+  const res = mcNew(Object.keys(makers));
+  for (let i = 0; i < N; i++) { if (cancelled && cancelled()) return { cancelled: true, res }; mcTrial(res, makeTrial(seed * 100003 + i, scen), makers, cfg); if (progress) progress((i + 1) / N); }
+  mcFinal(res); return { res };
+}
+function benchCompute(make) { // relative compute cost: us per controller step on a stored measurement stream
+  const c = make(), tp = { I: .2, G: 4, b: .08, tc: .03, m: .3, h: .45 }; let acc = 0; const now = (typeof performance !== 'undefined' && performance.now) ? () => performance.now() : () => Number(process.hrtime.bigint()) / 1e6, t0 = now(), n = 60000;
+  for (let i = 0; i < n; i++) { const th = 0.05 * Math.sin(i * 0.01); acc += c.step({ th, w: 0.5 * Math.cos(i * 0.01), ref: 0, refd: 0, refdd: 0, limit: 12, t: i * 0.005, tp }).u; }
+  return (now() - t0) * 1e3 / n + 0 * acc;
+}
+function pareto({ M = 30, seed = 77, scen = {}, grid }) {
+  const trials = []; for (let i = 0; i < M; i++) { const tr = makeTrial(seed * 100003 + i, scen); if (!feasibility(tr).infeasible) trials.push(tr); }
+  const out = {}; for (const [fam, ks] of Object.entries(grid)) out[fam] = ks.map(kn => {
+    const rms = [], u2 = []; let ok = 0; for (const tr of trials) { const run = simulate(tr, FAM[fam](kn)), m = metrics(run); if (m.success) { ok++; rms.push(m.rms); u2.push(m.u2); } }
+    return { k: kn, rms: quant(rms, 0.5), u2: quant(u2, 0.5), rate: ok / trials.length, n: trials.length }; }); return out;
+}
+function front(pts) { const p = pts.filter(x => !Number.isNaN(x.rms)); return p.filter(a => !p.some(b => b !== a && b.rms <= a.rms && b.u2 <= a.u2 && (b.rms < a.rms || b.u2 < a.u2))).sort((a, b) => a.u2 - b.u2); }
+function rmsAtEffort(fr, u2) { if (fr.length < 2 || u2 < fr[0].u2 || u2 > fr[fr.length - 1].u2) return NaN; for (let i = 0; i < fr.length - 1; i++) if (u2 >= fr[i].u2 && u2 <= fr[i + 1].u2) { const f = (u2 - fr[i].u2) / (fr[i + 1].u2 - fr[i].u2); return fr[i].rms + f * (fr[i + 1].rms - fr[i].rms); } }
+
+return { SIGT, mcNew, mcTrial, mcFinal, mkPID, SPEC, KF, makeTrial, refAt, feasibility, design, NOM, MID, FAM, MLPREF, simulate, metrics, noiseSens, runMC, benchCompute, pareto, front, rmsAtEffort, quant, MET, LAM, KS, RB, L2B, L2G, GL1 };
+
+})(E);
+function runPhase2Tests(){
+const D2R=Math.PI/180,R2D=180/Math.PI,out=[];const T=(id,name,val,tol,pass)=>out.push({id,name,val,tol,pass});
+// --- v1-compat through the NEW runner
+const nomI=P.NOM;const fixed=(m,h)=>P.mkPID('f','x','x',()=>P.design(P.phys?0:0,0,0)||0,{tauD:0});
+function v1case(mass,height,initial,pulse,limit,gains){const tr=P.makeTrial(1,{m0:mass,m1:mass,h0:height,h1:height,tS:0,th0:initial*D2R,limit,tc:0,T:8,pulses:[{t:2.5,dur:0.25,amp:pulse}],lean:null});
+  const c=P.mkPID('v1','x','x',()=>gains,{tauD:0});const run=P.simulate(tr,c,{mode:'v1compat'});return {run,tr};}
+function v1metrics(run,tr){const A=run.A,n=run.n,Ts=.005;let sq=0,pk=0,work=0;for(let k=0;k<n;k++){sq+=A.th[k]**2;pk=Math.max(pk,Math.abs(A.th[k]));if(k<n-1)work+=Math.abs(A.u[k]*(A.th[k+1]-A.th[k]));}
+ let rec=null;if(!run.failed){let last=-1;for(let k=n-1;k>=0;k--)if(k*Ts>=2.75&&(Math.abs(A.th[k])>2*D2R||Math.abs(A.w[k])>5*D2R)){last=k;break}const idx=Math.max(550,last+1);if(idx<n&&idx*Ts<=8-.25)rec=idx*Ts-2.75}
+ return {peak:pk*R2D,rms:Math.sqrt(sq/n)*R2D,rec,work};}
+const g0=E.pidGains(0,.6);
+for(const [nm,args,g,ex] of [['Nominal/Fixed',[0,.6,8,1.5,12],g0,[9.32,2.18,1.14,.378]],['Heavy/Fixed',[.55,.6,8,1.5,12],g0,[12.23,5.20,4.67,.972]],['Heavy/Model',[.55,.6,8,1.5,12],E.pidGains(.55,.6),[8.00,1.37,.49,.222]]]){
+  const {run,tr}=v1case(...args,g),m=v1metrics(run,tr),v=[m.peak,m.rms,m.rec??NaN,m.work],tol=[.01,.01,.01,.001];
+  const ref=E.v1sim({mass:args[0],height:args[1],initial:args[2],pulse:args[3],limit:args[4]},g);let md=0;
+  T('1b','v1-compat via NEW runner: '+nm,v.map(x=>x.toFixed(3)).join(' / '),'exp '+ex.join('/'),v.every((x,i)=>Math.abs(x-ex[i])<=tol[i]));
+  T('1b','  trace vs Phase-1 v1sim (peak diff deg)',Math.abs(m.peak-ref.peak).toExponential(2),'<1e-9',Math.abs(m.peak-ref.peak)<1e-9);}
+{const {run}=v1case(.8,.6,16,4,3,g0);T('1b','v1-compat Torque-limited falls',run.failed?'fell at '+run.tFall.toFixed(2)+' s':'held','falls',run.failed);}
+// --- feasibility
+{const tr=P.makeTrial(3,{m1:.8,h1:.6,limit:3,th0:16*D2R,pulses:[{t:3,dur:.25,amp:4}]}),f=P.feasibility(tr);
+ T('11','Feasibility: torque-limited preset flagged',`hold ${f.hold.toFixed(2)} deg; ${f.reasons.join('; ')}`,'23.08 deg; pulse flagged',Math.abs(f.hold-23.08)<.01&&f.reasons.some(r=>/pulse/.test(r)));}
+// --- identical noise / reset-from-prior / determinism
+{const tr=P.makeTrial(11),sum=a=>a.reduce((s,v)=>s+v,0),pre=[sum(tr.noise.ne),sum(tr.noise.ng),sum(tr.noise.nb)];const dg=[],cks=[];
+ for(const k of ['C1','C2','C3','C4','R','L1','L2','N0']){const r=P.simulate(tr,P.FAM[k]());dg.push(r.digest);cks.push([sum(tr.noise.ne),sum(tr.noise.ng),sum(tr.noise.nb)])}
+ const same=dg.every(d=>d===dg[0]),unch=cks.every(c=>c.every((v,i)=>v===pre[i]));
+ T('8','All 8 controllers consume identical noise (digest) & arrays unmodified',`digest equal=${same}, arrays unchanged=${unch}`,'true / true',same&&unch);
+ const a=P.simulate(tr,P.FAM.L1()),b=P.simulate(tr,P.FAM.L1());let same2=true;for(let k=0;k<a.n;k++)if(a.A.u[k]!==b.A.u[k])same2=false;
+ T('8','Learner restarts from stated prior each run (bit-identical rerun)',String(same2),'true',same2);
+ const m1=JSON.stringify(P.runMC({N:4,seed:3,makers:{C2:P.FAM.C2,L2:P.FAM.L2}}).res),m2=JSON.stringify(P.runMC({N:4,seed:3,makers:{C2:P.FAM.C2,L2:P.FAM.L2}}).res);
+ T('8','Monte Carlo deterministic for fixed seed',String(m1===m2),'true',m1===m2);}
+// --- Kalman NEES
+{const R=50,K=2401,acc=new Float64Array(K);for(let i=0;i<R;i++){const tr=P.makeTrial(500+i),r=P.simulate(tr,P.FAM.C2(),{nees:true});for(let k=0;k<K&&k<r.nees.length;k++)acc[k]+=r.nees[k]/R}
+ const wh=(nu,z)=>nu*Math.pow(1-2/(9*nu)+z*Math.sqrt(2/(9*nu)),3),lo=wh(2*R,-1.959964)/R,hi=wh(2*R,1.959964)/R;let inb=0,mean=0;for(let k=0;k<K;k++){if(acc[k]>=lo&&acc[k]<=hi)inb++;mean+=acc[k]/K}
+ T('10','Kalman NEES: mean over 50 runs x 2401 steps',`mean ${mean.toFixed(3)} (2 dof); ${(100*inb/K).toFixed(1)}% of steps inside [${lo.toFixed(2)},${hi.toFixed(2)}]`,'mean in bounds; >=90% steps in',mean>=lo&&mean<=hi&&inb/K>=.9);}
+// --- motor
+{const M=P.SPEC.motor,kt=M.eta*M.N*M.Kt,peak=kt*Math.min(M.Imax,M.Vmax/M.R);T('10','Motor peak torque spans slider range (2..20 N.m)',`kt=${kt.toFixed(4)} N.m/A, peak=${peak.toFixed(2)} N.m, stall I=${(M.Vmax/M.R).toFixed(1)} A`,'peak >= 20',peak>=20);
+ let worst=0;for(const w of [0,3,6,10]){let i=0;const V=12;for(let s=0;s<2000;s++)i=E.rk4((t,x)=>[(V-M.R*x[0]-M.Ke*M.N*w)/M.L],0,[i],1e-4)[0];const tau=kt*i,th=kt*(V-M.Ke*M.N*w)/M.R;worst=Math.max(worst,Math.abs(tau-th))}
+ T('10','Motor static torque-speed line tau=eta N Kt (V-Ke N w)/R',`max err ${worst.toExponential(2)} N.m`,'<1e-6',worst<1e-6);
+ const tr=P.makeTrial(21),a=P.metrics(P.simulate(tr,P.FAM.C2(),{act:'A'})),b=P.metrics(P.simulate(tr,P.FAM.C2(),{act:'B'}));
+ T('10','Motor actuator B closed loop (C2) balances',`A: rms ${a.rms.toFixed(2)} peak ${a.peak.toFixed(1)}; B: rms ${b.rms.toFixed(2)} peak ${b.peak.toFixed(1)}`,'no fall',!b.failed);}
+// --- C2 robustness
+{let worst=-1e9,worstF=-1e9;for(let m=0;m<=.8001;m+=.1)for(let h=.3;h<=.6001;h+=.05){const p=E.phys(m,h),[kp,ki,kd]=P.design(P.MID.I,P.MID.G,P.MID.b,1);
+   for(const [bx,arr] of [[p.b,0],[p.b+.06/.05,1]]){const r=E.cubicRoots([p.I,bx+kd,kp-p.G,ki]);const mx=Math.max(...r.map(z=>z[0]));if(arr)worstF=Math.max(worstF,mx);else worst=Math.max(worst,mx)}}
+ T('3b','C2 eigenvalue sweep, 9x7 (m,h) grid: max Re(pole)',`${worst.toFixed(3)} (no friction), ${worstF.toFixed(3)} (with friction slope 1.2 N.m.s/rad)`,'< 0',worst<0&&worstF<0);
+ let bad=0,tot=0;for(let m=0;m<=.8001;m+=.2)for(const h of [.3,.45,.6]){const tr=P.makeTrial(1,{m0:m,m1:m,h0:h,h1:h,tS:0,th0:3*D2R,pulses:[],lean:null,T:6,tc:.03});const r=P.simulate(tr,P.FAM.C2());tot++;if(r.failed||Math.abs(r.A.th[r.n-1])>1*D2R)bad++}
+ T('3b','C2 simulated stability with delay+lag+sensors (5x3 grid, 3 deg start)',`${tot-bad}/${tot} settle <1 deg by 6 s`,'all',bad===0);}
+// --- C2T tuned classical: phase margin + stability
+{const tau=1.5*.005+P.SPEC.tauA,loop=(g,p,w)=>{const C=[g[0],g[2]*w-g[1]/w],Dn=[-p.I*w*w-p.G,p.b*w],d=Dn[0]**2+Dn[1]**2,Pl=[Dn[0]/d,-Dn[1]/d],L=[C[0]*Pl[0]-C[1]*Pl[1],C[0]*Pl[1]+C[1]*Pl[0]],e=[Math.cos(w*tau),-Math.sin(w*tau)];return [L[0]*e[0]-L[1]*e[1],L[0]*e[1]+L[1]*e[0]]};
+ const pm=(g,p)=>{let prev=null,top=null;for(let i=0;i<=3000;i++){const w=Math.pow(10,-1+4*i/3000),L=loop(g,p,w),m=Math.hypot(L[0],L[1]);if(prev!==null&&(prev-1)*(m-1)<0)top={w,L};prev=m}let a=180+Math.atan2(top.L[1],top.L[0])*R2D;if(a>180)a-=360;if(a<-180)a+=360;return a};
+ const g=P.design(P.MID.I,P.MID.G,P.MID.b,P.SIGT);let worst=1e9;for(const [m,h] of [[0,.6],[.4,.45],[.8,.6],[.8,.3]])worst=Math.min(worst,pm(g,E.phys(m,h)));
+ T('3c',`C2T (sigma=${P.SIGT}) worst-case phase margin, 4 corner plants`,worst.toFixed(1)+' deg','>= 35 deg',worst>=35);
+ let bad=0,tot=0;for(let m=0;m<=.8001;m+=.2)for(const h of [.3,.45,.6]){const tr=P.makeTrial(1,{m0:m,m1:m,h0:h,h1:h,tS:0,th0:3*D2R,pulses:[],lean:null,T:6,tc:.03});const r=P.simulate(tr,P.FAM.C2T());tot++;if(r.failed||Math.abs(r.A.th[r.n-1])>1*D2R)bad++}
+ T('3c','C2T simulated stability with delay+lag+sensors (5x3 grid)',`${tot-bad}/${tot}`,'all',bad===0);
+ const g3=P.design(P.MID.I,P.MID.G,P.MID.b,P.SIGT);let wr=-1e9;for(let m=0;m<=.8001;m+=.1)for(let h=.3;h<=.6001;h+=.05){const p=E.phys(m,h),r=E.cubicRoots([p.I,p.b+g3[2],g3[0]-p.G,g3[1]]);wr=Math.max(wr,...r.map(z=>z[0]))}
+ T('3c','C2T eigenvalue sweep max Re(pole)',wr.toFixed(3),'< 0',wr<0);}
+// --- adaptation-off & saturation freeze
+{const tr=P.makeTrial(31,{limit:0.05});const l2=P.FAM.L2(),l1=P.FAM.L1();P.simulate(tr,l2);P.simulate(tr,l1);const ah=l2.dbg().ah,nw=l1.dbg().normW;
+ T('6b','Adaptation frozen while actuator saturated (limit 0.05 N.m)',`a_hat=[${ah.map(v=>v.toFixed(4))}] prior=[${[P.NOM.I,P.NOM.b,P.NOM.G].map(v=>v.toFixed(4))}], |W|=${nw.toExponential(1)}`,'unchanged',ah[0]===P.NOM.I&&ah[1]===P.NOM.b&&ah[2]===P.NOM.G&&nw===0);
+ const tr2=P.makeTrial(32),o1=P.simulate(tr2,P.FAM.N0()),o2=P.simulate(tr2,P.FAM.L2(0));let md=0;for(let k=0;k<o1.n;k++)md=Math.max(md,Math.abs(o1.A.u[k]-o2.A.u[k]));
+ T('6b','L1(gamma=0) == L2(Gamma=0): identical nominal CT ablation (max |du|)',md.toExponential(1),'0',md===0);}
+
+return out;}
+const J = (function (E, P, MODEL) {
+  P.MLPREF.model = MODEL; const D2R = Math.PI / 180;
+  async function runJob(job, prog, canc) {
+    let last = Date.now(); const yld = async f => { if (Date.now() - last > 50) { prog(f); await new Promise(r => setTimeout(r, 0)); last = Date.now(); if (canc()) throw new Error('cancelled'); } };
+    const mk = {}; (job.names || []).forEach(k => mk[k] = P.FAM[k]);
+    if (job.type === 'mc') { const res = P.mcNew(job.names); for (let i = 0; i < job.N; i++) { await yld(i / job.N); P.mcTrial(res, P.makeTrial(job.seed * 100003 + i, job.scen || {}), mk, job.cfg || {}); } P.mcFinal(res); return { res }; }
+    if (job.type === 'pareto') {
+      const trials = []; for (let i = 0; i < job.M; i++) { const tr = P.makeTrial(job.seed * 100003 + i, job.scen || {}); if (!P.feasibility(tr).infeasible) trials.push(tr); }
+      let done = 0, tot = 0; for (const ks of Object.values(job.grid)) tot += ks.length * trials.length; const out = {};
+      for (const [fam, ks] of Object.entries(job.grid)) { out[fam] = []; for (const kn of ks) { const rms = [], u2 = [], tv = [], ns = []; let ok = 0, fell = 0;
+        for (const tr of trials) { await yld(done++ / tot); const m = P.metrics(P.simulate(tr, P.FAM[fam](kn), job.cfg || {})); if (m.failed) fell++; if (m.success) { ok++; rms.push(m.rms); u2.push(m.u2); tv.push(m.tv); } if (!m.failed) ns.push(P.noiseSens(tr, () => P.FAM[fam](kn), job.cfg || {})); }
+        out[fam].push({ k: kn, rms: P.quant(rms, .5), u2: P.quant(u2, .5), tv: P.quant(tv, .5), ns: P.quant(ns, .5), rate: trials.length ? ok / trials.length : NaN, fell, n: trials.length }); } }
+      return { out, nTrials: trials.length, excluded: job.M - trials.length };
+    }
+    if (job.type === 'heat') {
+      const A = job.kind === 1 ? { xs: [0, .2, .4, .6, .8], ys: [.3, .4, .5, .6] } : { xs: [4, 8, 12, 16, 20, 24], ys: [2, 3, 4, 6, 9, 12] }, cells = []; let done = 0; const tot = A.xs.length * A.ys.length * job.K;
+      for (const yv of A.ys) for (const xv of A.xs) { let ok = 0, n = 0, ex = 0, fell = 0; const ci = cells.length;
+        for (let k = 0; k < job.K; k++) { await yld(done++ / tot); const ov = job.kind === 1 ? { m1: xv, h1: yv } : { th0: xv * D2R, limit: yv };
+          const tr = P.makeTrial(job.seed * 100003 + ci * job.K + k, Object.assign({}, job.scen || {}, ov)); if (P.feasibility(tr).infeasible) { ex++; continue; }
+          const m = P.metrics(P.simulate(tr, mk[job.names[0]](), job.cfg || {})); n++; if (m.success) ok++; if (m.failed) fell++; }
+        cells.push({ x: xv, y: yv, ok, n, ex, fell }); }
+      return { axes: A, cells };
+    }
+    if (job.type === 'bench') { const o = {}; for (let w = 0; w < 2; w++) for (const k of job.names) P.benchCompute(P.FAM[k]); for (const k of job.names) o[k] = Math.min(P.benchCompute(P.FAM[k]), P.benchCompute(P.FAM[k]), P.benchCompute(P.FAM[k])); return { us: o }; }
+    if (job.type === 'validate') return { rows: runValidationAll() };
+    throw new Error('unknown job');
+  }
+  function runValidationAll() { return E.runValidation(MODEL).filter(r => r.pass !== null).concat(runPhase2Tests()); }
+  return { runJob, runValidationAll };
+})(E, P, MODEL);
+return { E, P, MODEL, runJob: J.runJob, runValidationAll: J.runValidationAll };
+
+</script>
+<script>
+(function(){
+'use strict';
+var CORESRC=document.getElementById('core-src').textContent;
+var CORE=new Function(CORESRC)(),E=CORE.E,P=CORE.P,D2R=Math.PI/180,R2D=180/Math.PI,TS=P.SPEC.Ts;
+var $=function(s){return document.querySelector(s)},$$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var IDS=['C1','C2','C2T','C3','C4','R','L1','L2','N0'],META={};
+IDS.forEach(function(k){var c=P.FAM[k]();META[k]={name:c.name,cls:c.cls,about:c.about}});
+var COL={C1:'#0072B2',C2:'#B07800',C2T:'#7B3294',C3:'#007A5A',C4:'#B03A82',R:'#1F77A8',L1:'#D55E00',L2:'#1A1A1A',N0:'#6B6B6B'};
+var DSH={C1:[],C2:[9,4],C2T:[18,3],C3:[2,3],C4:[10,3,2,3],R:[1,4],L1:[],L2:[16,4],N0:[5,5]};
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var f=function(x,d){d=d===undefined?2:d;return isFinite(x)?x.toFixed(d):'–'};
+var badge=function(k){var c=META[k].cls;return '<span class="badge b-'+c.split(/[ -]/)[0]+'">'+esc(c)+'</span>'};
+var DEFAULT_ON=['C2','C3','L1','L2'];
+/* ---------- runner: Web Worker from Blob, fallback to time-sliced main thread ---------- */
+var Runner=(function(){
+ var w=null,cur=null,cancelMain=false,mode='main';
+ var WSRC='var CORE=(function(){'+CORESRC+'})();var cancel=false;onmessage=function(e){if(e.data.cancel){cancel=true;return}cancel=false;CORE.runJob(e.data.job,function(p){postMessage({p:p})},function(){return cancel}).then(function(r){postMessage({done:r})},function(err){postMessage({err:String(err&&err.message||err)})})};';
+ function runMain(){var c=cur;CORE.runJob(c.job,c.onP,function(){return cancelMain}).then(function(r){cur=null;c.res(r)},function(e){cur=null;c.rej(e)})}
+ try{w=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));mode='worker';
+  w.onerror=function(ev){if(ev&&ev.preventDefault)ev.preventDefault();w=null;mode='main';$('#runmode').textContent='main thread, time-sliced (Worker unavailable)';if(cur)runMain()}}catch(e){w=null;mode='main'}
+ $('#runmode').textContent=mode==='worker'?'Web Worker (inline Blob)':'main thread, time-sliced (Worker unavailable)';
+ return {run:function(job,onP){return new Promise(function(res,rej){cur={job:job,onP:onP,res:res,rej:rej};cancelMain=false;
+   if(w){w.onmessage=function(e){var d=e.data;if(d.p!==undefined)onP(d.p);else if(d.done){cur=null;res(d.done)}else if(d.err){cur=null;rej(new Error(d.err))}};w.postMessage({job:job})}else runMain()})},
+  cancel:function(){cancelMain=true;if(w)w.postMessage({cancel:true})}};
+})();
+var busy=false;
+function job(j,bar,run,cancel){if(busy)return Promise.reject(new Error('busy'));busy=true;var b=$(bar);b.value=0;$(run).disabled=true;$(cancel).disabled=false;$(cancel).onclick=Runner.cancel;
+ return Runner.run(j,function(p){b.value=p}).then(function(r){b.value=1;return r},function(e){if(String(e.message)!=='cancelled')alert('Job failed: '+e.message);return null}).then(function(r){busy=false;$(run).disabled=false;$(cancel).disabled=true;return r})}
+/* ---------- charts ---------- */
+function nice(lo,hi){if(!(hi-lo>1e-12)){lo-=.5;hi+=.5}var span=hi-lo,st=Math.pow(10,Math.floor(Math.log10(span/5))),m=[1,2,5,10].filter(function(k){return span/(st*k)<=6})[0]*st;return [Math.floor(lo/m)*m,Math.ceil(hi/m)*m,m]}
+function mark(g,s,x,y){var r=4.5;g.beginPath();if(s.mk==='sq')g.rect(x-r,y-r,2*r,2*r);else if(s.mk==='tri'){g.moveTo(x,y-r-1);g.lineTo(x+r+1,y+r);g.lineTo(x-r-1,y+r);g.closePath()}else if(s.mk==='dia'){g.moveTo(x,y-r-1);g.lineTo(x+r+1,y);g.lineTo(x,y+r+1);g.lineTo(x-r-1,y);g.closePath()}else g.arc(x,y,r,0,7);
+ if(s.hollow){g.lineWidth=1.8;g.stroke()}else g.fill()}
+function plot(cv,series,o){o=o||{};var dpr=window.devicePixelRatio||1,W=Math.max(280,cv.parentElement.clientWidth||600),H=o.h||230;cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px';
+ var g=cv.getContext&&cv.getContext('2d');if(!g)return;g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);
+ var L=48,R=10,T=8,B=30,x0=1e18,x1=-1e18,y0=1e18,y1=-1e18;
+ series.forEach(function(s){for(var i=0;i<s.x.length;i++){var y=s.y[i];if(!isFinite(y)||!isFinite(s.x[i]))continue;x0=Math.min(x0,s.x[i]);x1=Math.max(x1,s.x[i]);y0=Math.min(y0,y);y1=Math.max(y1,y)}});
+ if(o.ylim){y0=o.ylim[0];y1=o.ylim[1]}if(x0>x1){g.fillStyle='#41505E';g.fillText('no data',L,H/2);return}
+ var yy=nice(y0,y1),xx=nice(x0,x1),X=function(v){return L+(v-xx[0])/(xx[1]-xx[0])*(W-L-R)},Y=function(v){return H-B-(v-yy[0])/(yy[1]-yy[0])*(H-B-T)};
+ g.strokeStyle='#D5DCE3';g.fillStyle='#41505E';g.font='11px system-ui,sans-serif';g.lineWidth=1;g.textAlign='right';
+ for(var v=yy[0];v<=yy[1]+yy[2]/2;v+=yy[2]){g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke();g.fillText(String(+v.toPrecision(4)),L-4,Y(v)+4)}
+ g.textAlign='center';for(var u=xx[0];u<=xx[1]+xx[2]/2;u+=xx[2])g.fillText(String(+u.toPrecision(4)),X(u),H-B+14);g.fillText((o.xl||'')+(o.yl?'   |   y: '+o.yl:''),(L+W-R)/2,H-3);
+ series.forEach(function(s){g.strokeStyle=g.fillStyle=s.color;g.setLineDash([]);
+  if(s.pts){for(var i=0;i<s.x.length;i++)if(isFinite(s.y[i])){mark(g,s,X(s.x[i]),Y(s.y[i]));if(s.lab){g.fillStyle='#13202D';g.textAlign='left';g.fillText(s.lab[i],X(s.x[i])+7,Y(s.y[i])-5);g.fillStyle=s.color}}}
+  if(!s.pts||s.line){g.beginPath();g.setLineDash(s.dash||[]);g.lineWidth=s.w||1.6;var on=false;for(var j=0;j<s.x.length;j++){if(!isFinite(s.y[j])){on=false;continue}var px=X(s.x[j]),py=Y(s.y[j]);on?g.lineTo(px,py):g.moveTo(px,py);on=true}g.stroke();g.setLineDash([])}});
+ cv.setAttribute('role','img')}
+function legend(items){return '<div class="legend">'+items.map(function(s){return '<span><svg width="34" height="10" aria-hidden="true"><line x1="0" y1="5" x2="34" y2="5" stroke="'+s.color+'" stroke-width="'+(s.w||2)+'" stroke-dasharray="'+(s.dash||[]).join(' ')+'"/></svg>'+esc(s.label)+'</span>'}).join('')+'</div>'}
+function chartBox(id,title,desc,leg){return '<div class="card"><h3>'+title+'</h3><div class="mut">'+desc+'</div><canvas id="'+id+'" aria-label="'+esc(title)+'"></canvas>'+leg+'<button class="noprint" data-png="'+id+'">Download PNG</button></div>'}
+function dl(name,text,mime){var a=document.createElement('a'),b=new Blob([text],{type:mime||'text/plain'});a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
+document.addEventListener('click',function(e){var id=e.target.getAttribute&&e.target.getAttribute('data-png');if(id){var cv=document.getElementById(id);cv.toBlob(function(b){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=id+'.png';a.click()})}});
+/* ---------- tabs ---------- */
+var TABS=[['exp','Experiment'],['cmp','Compare'],['rob','Robustness'],['the','Theory'],['val','Validation'],['wks','Worksheet']];
+var tabs=$('#tabs');tabs.innerHTML=TABS.map(function(t,i){return '<button role="tab" id="t-'+t[0]+'" aria-controls="p-'+t[0]+'" aria-selected="'+(i==0)+'" tabindex="'+(i==0?0:-1)+'">'+t[1]+'</button>'}).join('');
+function showTab(id){TABS.forEach(function(t){var on=t[0]===id;$('#t-'+t[0]).setAttribute('aria-selected',on);$('#t-'+t[0]).tabIndex=on?0:-1;$('#p-'+t[0]).hidden=!on});if(id==='the'&&!$('#th_out').innerHTML)renderTheory();if(id==='exp'&&LAST)renderExp()}
+tabs.addEventListener('click',function(e){var b=e.target.closest('[role=tab]');if(b)showTab(b.id.slice(2))});
+tabs.addEventListener('keydown',function(e){var ids=TABS.map(function(t){return t[0]}),cur=ids.indexOf(document.activeElement.id.slice(2));if(cur<0)return;var n=e.key==='ArrowRight'?cur+1:e.key==='ArrowLeft'?cur-1:e.key==='Home'?0:e.key==='End'?ids.length-1:-1;if(n<0)return;n=(n+ids.length)%ids.length;showTab(ids[n]);$('#t-'+ids[n]).focus();e.preventDefault()});
+/* ---------- scenario ---------- */
+var FLD=[['m','Payload mass after swap (kg)',0,.8,.01],['h','Payload height (m)',.3,.6,.01],['ts','Swap time (s)',0,10,.1],['th0','Initial tilt (deg)',-30,30,.5],['lim','Torque limit (N·m)',.5,20,.5],['tc','Coulomb friction (N·m)',0,.1,.005],['la','Lean amplitude (deg, 0 = none)',0,10,.5],['lf','Lean frequency (Hz)',.1,2,.05],['lt0','Lean start (s)',0,12,.1],['T','Duration (s)',4,20,1],['ns','Sensor noise scale ×',0,100,1]];
+var S0={m:.55,h:.6,ts:3,th0:5,lim:12,tc:.03,pulses:'4.2,2,0.25',lk:'sine',la:3,lf:.4,lt0:7.2,T:12,seed:1,ns:1,act:'A',compat:false};
+var PRE={swap:['Payload swap + pulse + lean (default)',{}],nominal:['Nominal, no payload (Reset target)',{m:0,ts:0,th0:8,pulses:'2.5,1.5,0.25',la:0,T:8}],
+ v1nom:['v1 Nominal (v1-compat)',{m:0,ts:0,th0:8,pulses:'2.5,1.5,0.25',la:0,T:8,tc:0,compat:true}],v1heavy:['v1 Heavy payload 0.55 kg (v1-compat)',{m:.55,ts:0,th0:8,pulses:'2.5,1.5,0.25',la:0,T:8,tc:0,compat:true}],
+ v1lim:['v1 Torque-limited (v1-compat)',{m:.8,ts:0,th0:16,pulses:'2.5,4,0.25',lim:3,la:0,T:8,tc:0,compat:true}],noexc:['No excitation after swap',{pulses:'',la:0}],
+ sat:['Strong saturation (0.8 kg, 2.5 N·m)',{m:.8,lim:2.5,th0:16,pulses:'4.5,2.4,0.25',la:0}],noise:['Noise-dominated (sensor noise ×60)',{ns:60}]};
+$('#form').innerHTML=FLD.map(function(d){return '<label>'+d[1]+'<input id="f_'+d[0]+'" type="number" min="'+d[2]+'" max="'+d[3]+'" step="'+d[4]+'"></label>'}).join('')+
+ '<label>Disturbance pulses: time s, torque N·m, duration s (separate pulses with ;)<input id="f_pulses" type="text" placeholder="4.2,2,0.25; 6,-1.5,0.2"></label><label>Lean shape<select id="f_lk"><option value="sine">smooth sine</option><option value="square">square</option></select></label><label>Actuator<select id="f_act"><option value="A">A: ideal torque + lag + rate limit + saturation</option><option value="B">B: DC motor + gearbox</option></select></label><label class="row"><input id="f_compat" type="checkbox"> v1-compat (ideal torque, no noise, dt = 5 ms)</label>';
+$('#preset').innerHTML=Object.keys(PRE).map(function(k){return '<option value="'+k+'">'+PRE[k][0]+'</option>'}).join('');
+function pulsesStr(a){return typeof a==='string'?a:a.map(function(p){return p.t+','+p.amp+','+p.dur}).join('; ')}
+function setForm(S){S=Object.assign({},S);S.pulses=pulsesStr(S.pulses);FLD.forEach(function(d){$('#f_'+d[0]).value=S[d[0]]});$('#f_pulses').value=S.pulses;$('#f_lk').value=S.lk;$('#f_act').value=S.act;$('#f_compat').checked=S.compat;$('#f_seed').value=S.seed}
+function parsePulses(t){var out=[];String(t).split(/[;\n]/).forEach(function(x){x=x.trim();if(!x)return;var a=x.split(',').map(parseFloat);if(a.length>=2&&isFinite(a[0])&&isFinite(a[1])){var d=a.length>2&&isFinite(a[2])&&a[2]>0?a[2]:.25;out.push({t:Math.max(0,a[0]),amp:a[1],dur:d})}});return out}
+function readForm(){var S={};FLD.forEach(function(d){S[d[0]]=parseFloat($('#f_'+d[0]).value)});S.pulses=parsePulses($('#f_pulses').value);S.lk=$('#f_lk').value;S.act=$('#f_act').value;S.compat=$('#f_compat').checked;S.seed=parseInt($('#f_seed').value)||1;return S}
+function applyPreset(k){var S=Object.assign({},S0,PRE[k][1]);setForm(S);$('#preset').value=k}
+$('#preset').onchange=function(){applyPreset(this.value)};
+$('#reset').onclick=function(){applyPreset('nominal');$('#status').textContent='Reset: nominal preset loaded (no payload). Adaptation is not excited in this scenario unless you add a payload and a pulse.'};
+$('#cs').innerHTML=IDS.map(function(k){return '<label class="row"><input type="checkbox" class="cs" value="'+k+'"'+(DEFAULT_ON.indexOf(k)>=0?' checked':'')+'><b>'+esc(META[k].name)+'</b>'+badge(k)+'<span class="mut">'+esc(META[k].about)+'</span></label>'}).join('');
+$('#c_cs').innerHTML='<p class="mut">Selected: <span id="c_sel"></span></p>'+IDS.filter(function(k){return ['C1','C4'].indexOf(k)>=0||true}).map(function(k){return '<label class="row"><input type="checkbox" class="cc" value="'+k+'"'+(DEFAULT_ON.indexOf(k)>=0?' checked':'')+'>'+esc(META[k].name)+badge(k)+'</label>'}).join('');
+$('#h_c').innerHTML=IDS.map(function(k){return '<option value="'+k+'">'+esc(META[k].name)+'</option>'}).join('');
+function buildTrial(S){var o=S.compat?{m0:S.m,m1:S.m,h0:S.h,h1:S.h,tS:0,tc:0}:{m0:0,h0:.6,m1:S.m,h1:S.h,tS:S.ts,tc:S.tc};
+ o.th0=S.th0*D2R;o.limit=S.lim;o.T=S.T;o.pulses=S.pulses;o.lean=(S.la>0&&!S.compat)?{kind:S.lk,amp:S.la*D2R,f:S.lf,t0:S.lt0}:null;return P.makeTrial(S.seed,o)}
+function makersFor(compat){var m={};IDS.forEach(function(k){m[k]=P.FAM[k]});if(compat){var g0=function(){return E.pidGains(0,.6)};
+ m.C1=function(){return P.mkPID('C1 PID nominal (v1 Fixed)','Classical','v1 gains, no D filter',g0,{tauD:0})};
+ m.C2=function(){return P.mkPID('C2 PID robust','Classical','mid-payload gains',function(){return P.design(P.MID.I,P.MID.G,P.MID.b,1)},{tauD:0})};
+ m.C2T=function(){return P.mkPID('C2T PID tuned','Classical','C2 gains at tuned bandwidth',function(){return P.design(P.MID.I,P.MID.G,P.MID.b,P.SIGT)},{tauD:0})};
+ m.C3=function(){return P.mkPID('C3 PID scheduled (v1 Model-based)','Model-based','true m,h',function(x){return E.pidGains(x.tp.m,x.tp.h)},{tauD:0})};
+ m.C4=function(){return P.mkPID('C4 Legacy MLP','Learning-based (offline)','needs true m,h',function(x){return E.mlp(CORE.MODEL,x.tp.m,x.tp.h)},{tauD:0})}}return m}
+function wrap(c,tr){var L={wphi:[],f:[],nw:[],ah:[]},N=P.NOM;return {name:c.name,cls:c.cls,about:c.about,log:L,dbg:c.dbg,step:function(m){var o=c.step(m);
+ if(c.dbg){var d=c.dbg();if(d.wphi!==undefined){var p=m.tp,thrdd=m.refdd-P.LAM*(m.w-m.refd);L.wphi.push(d.wphi);L.nw.push(d.normW);L.f.push((N.I-p.I)*thrdd+(N.b-p.b)*m.w+(p.G-N.G)*Math.sin(m.th)-p.tc*Math.tanh(m.w/.05))}if(d.ah)L.ah.push(d.ah)}return o}}}
+var LAST=null;
+function runExp(){var S=readForm(),tr=buildTrial(S),cfg={mode:S.compat?'v1compat':'v2',act:S.act,noiseScale:S.ns},mk=makersFor(S.compat),ids=$$('.cs:checked').map(function(x){return x.value}),res={};
+ ids.forEach(function(k){var c=wrap(mk[k](),tr),run=P.simulate(tr,c,cfg),m=P.metrics(run),work=0;for(var i=0;i<run.n-1;i++)work+=Math.abs(run.A.u[i]*(run.A.th[i+1]-run.A.th[i]));m.work=work;res[k]={run:run,log:c.log,m:m}});
+ LAST={S:S,tr:tr,cfg:cfg,res:res,ids:ids};renderExp()}
+function renderExp(){var X=LAST,S=X.S,tr=X.tr,ids=X.ids,fe=P.feasibility(tr),G=tr.P[1].G;
+ $('#feas').innerHTML='Physical bound: '+(tr.limit<G?'static holding limit |θ| ≤ asin(τmax/G) = asin('+f(tr.limit)+'/'+f(G,3)+') = <b>'+f(fe.hold)+'°</b>':'τmax ≥ G ('+f(G,3)+' N·m): no static holding limit')+'. '+(fe.infeasible?'<b>This scenario is infeasible ('+esc(fe.reasons.join('; '))+'): falls here are physics, not controller failure.</b>':'Scenario is feasible.')+(S.compat?' v1-compat mode: ideal torque source, no noise, plant step 5 ms.':'');
+ $('#tl').innerHTML='<b>Timeline.</b> t = 0: initial tilt '+f(S.th0,1)+'°. '+(S.compat?'Payload '+f(S.m)+' kg at '+f(S.h)+' m from the start. ':'t = '+f(S.ts,1)+' s: payload steps 0 → '+f(S.m)+' kg at '+f(S.h)+' m. ')+(S.pulses.length?S.pulses.map(function(p){return 'pulse '+f(p.amp,2)+' N·m at '+f(p.t,2)+' s for '+f(p.dur,2)+' s'}).join('; ')+'. ':'No disturbance pulses. ')+(S.la>0&&!S.compat?'Lean command '+S.lk+', '+f(S.la,1)+'° at '+f(S.lf,2)+' Hz from '+f(S.lt0,1)+' s.':'No lean command.')+(S.pulses.length||S.la>0?'':' <b>No excitation: adaptation will not be visible.</b>');
+ var ex=$('#expout'),n=Math.min.apply(null,ids.map(function(k){return X.res[k].run.n})),xs=[];for(var i=0;i<n;i++)xs.push(i*TS);
+ var ser=function(key,sc){return ids.map(function(k){var a=X.res[k].run.A[key],y=[];for(var i=0;i<n;i++)y.push(a[i]*sc);return {x:xs,y:y,color:COL[k],dash:DSH[k],w:k==='L1'?2.6:1.7}})};
+ var leg=legend(ids.map(function(k){return {color:COL[k],dash:DSH[k],label:META[k].name,w:k==='L1'?2.6:1.7}}));
+ var refS=[];if(tr.lean){var ry=[];for(var j=0;j<n;j++)ry.push(P.refAt(tr,j*TS)[0]*R2D);refS=[{x:xs,y:ry,color:'#000',dash:[1,3],w:1.3}]}
+ var rows=ids.map(function(k){var m=X.res[k].m;return '<tr><td>'+esc(META[k].name)+badge(k)+'</td><td class="n">'+(m.failed?'fell @ '+f(m.tFall,2)+' s':'no')+'</td><td class="n">'+f(m.peak)+'</td><td class="n">'+f(m.rms)+'</td><td class="n">'+f(m.itae,3)+'</td><td class="n">'+(m.settle==null?'–':f(m.settle))+'</td><td class="n">'+f(m.u2)+'</td><td class="n">'+f(m.tv,1)+'</td><td class="n">'+f(100*m.satFrac,1)+'</td><td class="n">'+f(m.work,3)+'</td><td>'+(m.success?'yes':'no')+'</td></tr>'}).join('');
+ var h='<div class="card"><h3>Metrics (window: from swap time; error = tilt − reference)</h3><div class="tw"><table><thead><tr><th>Controller</th><th>Fell</th><th>Peak °</th><th>RMS °</th><th>ITAE rad·s²</th><th>2% settle s</th><th>∫u² (N·m)²s</th><th>TV u</th><th>Sat %</th><th>Σ|uΔθ| J</th><th>Success</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="mut">Settling is measured after the last pulse (band = max(2% of that peak, 0.25°)); "–" = not settled before lean/end. Success: no fall, peak ≤ 25°, last-second mean |error| ≤ 2°.</p></div>';
+ h+=chartBox('ch_th','Tilt (deg)','Solid/dashed styles identify controllers; dotted black = lean reference.',leg)+chartBox('ch_u','Commanded torque (N·m)','Saturated controller output at 200 Hz.',leg);
+ if(X.res.L1)h+=chartBox('ch_l1','L1: learned term WᵀΦ vs true lumped uncertainty (N·m)','Dashed black = true lumped uncertainty from the simulator (parameter error + friction, evaluated at the estimated state; excludes the external pulse). WᵀΦ starts at 0 by construction.',legend([{color:COL.L1,label:'WᵀΦ (learned)',w:2.6},{color:'#000',dash:[4,3],label:'true f'}]))+chartBox('ch_w','L1: |W| (weight norm)','Bounded by σ-modification and clipping at ±'+P.RB.Wmax+' per weight.','');
+ if(X.res.L2){var A=X.res.L2.log.ah,tp=tr.P[1],r=function(i,t){return A.map(function(a){return a[i]/t})};h+=chartBox('ch_l2','L2: estimate ÷ true value (post-swap parameters)','1.0 = estimate equals truth. Tracking can improve without parameter convergence: regulation lacks persistent excitation, so these are NOT identification results.',legend([{color:'#1A1A1A',label:'Î/I'},{color:'#D55E00',dash:[9,4],label:'b̂/b'},{color:'#0072B2',dash:[2,3],label:'Ĝ/G'}]));
+  var fa=A[A.length-1]||[0,0,0];h+='<div class="card"><h3>L2 final estimates vs truth</h3><div class="tw"><table><thead><tr><th></th><th>I (kg·m²)</th><th>b (N·m·s)</th><th>G (N·m)</th></tr></thead><tbody><tr><td>prior (start)</td><td class="n">'+f(P.NOM.I,3)+'</td><td class="n">'+f(P.NOM.b,3)+'</td><td class="n">'+f(P.NOM.G,3)+'</td></tr><tr><td>estimate (end)</td><td class="n">'+f(fa[0],3)+'</td><td class="n">'+f(fa[1],3)+'</td><td class="n">'+f(fa[2],3)+'</td></tr><tr><td>true (post-swap)</td><td class="n">'+f(tp.I,3)+'</td><td class="n">'+f(tp.b,3)+'</td><td class="n">'+f(tp.G,3)+'</td></tr></tbody></table></div></div>'}
+ h+='<div class="note">Adaptation is only visible when the system is excited. If no pulse or lean follows the payload swap, learners and their adaptation-off ablation behave alike.</div>';
+ ex.innerHTML=h;
+ plot($('#ch_th'),refS.concat(ser('th',R2D)),{xl:'time (s)',yl:'deg'});plot($('#ch_u'),ser('u',1),{xl:'time (s)',yl:'N·m'});
+ if(X.res.L1){var L=X.res.L1.log,x1=L.wphi.map(function(_,i){return i*TS});plot($('#ch_l1'),[{x:x1,y:L.f,color:'#000',dash:[4,3]},{x:x1,y:L.wphi,color:COL.L1,w:2.6}],{xl:'time (s)',yl:'N·m'});plot($('#ch_w'),[{x:x1,y:L.nw,color:COL.L1,w:2}],{xl:'time (s)'})}
+ if(X.res.L2){var A2=X.res.L2.log.ah,tp2=tr.P[1],x2=A2.map(function(_,i){return i*TS});plot($('#ch_l2'),[{x:x2,y:A2.map(function(a){return a[0]/tp2.I}),color:'#1A1A1A',w:2},{x:x2,y:A2.map(function(a){return a[1]/tp2.b}),color:'#D55E00',dash:[9,4]},{x:x2,y:A2.map(function(a){return a[2]/tp2.G}),color:'#0072B2',dash:[2,3],w:2}],{xl:'time (s)'})}}
+$('#run').onclick=function(){$('#status').textContent='Running…';setTimeout(function(){runExp();$('#status').textContent='Done: '+LAST.ids.length+' controller(s), seed '+LAST.S.seed+'.'},20)};
+$('#csv').onclick=function(){if(!LAST)return;var X=LAST,n=Math.min.apply(null,X.ids.map(function(k){return X.res[k].run.n})),s='t_s,'+X.ids.map(function(k){return k+'_tilt_deg,'+k+'_torque_Nm'}).join(',')+'\n';for(var i=0;i<n;i++)s+=(i*TS).toFixed(3)+','+X.ids.map(function(k){var A=X.res[k].run.A;return (A.th[i]*R2D).toFixed(5)+','+A.u[i].toFixed(5)}).join(',')+'\n';dl('balance_run.csv',s,'text/csv')};
+function bundle(extra){return JSON.stringify(Object.assign({tool:'Balance Lab v2',version:'2.2.0',created:new Date().toISOString(),seed:LAST?LAST.S.seed:null,scenario:LAST?LAST.S:null,hardware:P.SPEC,kalman:P.KF,design:{lambda:P.LAM,K:P.KS,rbf:P.RB,L1_gamma:P.GL1,L2_Gamma_base:P.L2G,L2_scale:256,L2_bounds:P.L2B},controllers:META,
+ metrics:LAST?LAST.ids.reduce(function(o,k){o[k]=LAST.res[k].m;return o},{}):null,legacyMLP:{arch:'2-16-16-3',provenance:'synthetic targets from analytical gain formula, seed 73, 2000 train / 500 test; requires m,h as inputs'}},extra||{}),null,1)}
+$('#json').onclick=function(){dl('balance_bundle.json',bundle({mc:MC,pareto:PAR}),'application/json')};
+function buildReport(){var X=LAST,strip=function(h){return h.replace(/ id="[^"]*"/g,'')},h='<h1>Balance Lab v2.2.0: run report</h1><p>Generated '+new Date().toISOString()+'. Simulation only; no hardware validation.</p><div class="card">'+strip($('#claims').innerHTML)+'</div>';
+ if(X){h+='<h2>Scenario and seed</h2><div class="tw"><table><tbody>'+Object.keys(X.S).map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+esc(JSON.stringify(X.S[k]))+'</td></tr>'}).join('')+'</tbody></table></div><p>'+strip($('#feas').innerHTML)+'</p><p>'+strip($('#tl').innerHTML)+'</p><h2>Controllers</h2><ul>'+X.ids.map(function(k){return '<li><b>'+esc(META[k].name)+'</b> ['+esc(META[k].cls)+']: '+esc(META[k].about)+'</li>'}).join('')+'</ul>';
+  var t=document.querySelector('#expout table');if(t)h+='<h2>Metrics</h2><div class="tw">'+strip(t.outerHTML)+'</div>';
+  ['ch_th','ch_u','ch_l1','ch_w','ch_l2'].forEach(function(id){var c=document.getElementById(id);if(c&&c.toDataURL){try{h+='<h3>'+esc(c.getAttribute('aria-label')||id)+'</h3><img style="max-width:100%" alt="'+esc(c.getAttribute('aria-label')||id)+'" src="'+c.toDataURL('image/png')+'">'}catch(e){}}})}
+ else h+='<p>No experiment has been run yet.</p>';
+ if(MC)h+='<h2>Monte Carlo ('+esc(MC.scenario)+', N = '+MC.N+', seed '+MC.seed+')</h2>'+strip($('#c_out').innerHTML);
+ if(PAR)h+='<h2>Pareto sweep (scenario '+esc(PAR.scenario)+', '+PAR.M+' trials per point, seed '+PAR.seed+')</h2>'+strip($('#p_out').innerHTML);
+ h+='<h2>Hardware and estimator specification</h2><pre style="white-space:pre-wrap">'+esc(JSON.stringify({SPEC:P.SPEC,KF:P.KF},null,1))+'</pre>';$('#report').innerHTML=h}
+$('#prt').onclick=function(){buildReport();document.body.classList.add('rpt');window.print();setTimeout(function(){document.body.classList.remove('rpt')},800)};
+window.addEventListener('afterprint',function(){document.body.classList.remove('rpt')});
+$('#w_prt').onclick=function(){window.print()};
+/* ---------- Monte Carlo ---------- */
+var D=D2R,SC={def:['Payload swap + pulse + lean (default)',{},{}],noexc:['No excitation after swap',{pulses:[],lean:null},{}],noise:['Noise-dominated (sensor noise ×60)',{},{noiseScale:60}],
+ sat:['Strong saturation (0.8 kg, 2.5 N·m, 16° start)',{m1:.8,h1:.6,limit:2.5,th0:16*D,pulses:[{t:4.5,dur:.25,amp:2.4}],lean:null},{}],lowlim:['v1 Torque-limited (4 N·m pulse > 3 N·m limit: all infeasible, excluded)',{m1:.8,h1:.6,limit:3,th0:16*D,pulses:[{t:4,dur:.25,amp:4}],lean:null},{}]};
+$('#c_scen').innerHTML=Object.keys(SC).map(function(k){return '<option value="'+k+'">'+SC[k][0]+'</option>'}).join('');
+var MC=null;
+function needed(sel){var s=sel.slice();if(s.indexOf('L1')>=0||s.indexOf('L2')>=0)['N0','C2','C2T','C3','R'].forEach(function(k){if(s.indexOf(k)<0)s.push(k)});return IDS.filter(function(k){return s.indexOf(k)>=0})}
+function bs(res,a,b){var A=res[a].rows,B=res[b].rows,r=[];for(var i=0;i<Math.min(A.length,B.length);i++)if(!A[i].failed&&!B[i].failed&&A[i].rms>0&&B[i].rms>0)r.push(A[i].rms/B[i].rms);if(r.length<10)return '';var g=E.mulberry32(12345),m=[];for(var k=0;k<2000;k++){var q=[];for(var j=0;j<r.length;j++)q.push(r[Math.floor(g()*r.length)]);m.push(P.quant(q,.5))}var lo=P.quant(m,.025),hi=P.quant(m,.975);var e=[];for(var i2=0;i2<Math.min(A.length,B.length);i2++)if(!A[i2].failed&&!B[i2].failed&&A[i2].u2>0&&B[i2].u2>0)e.push(A[i2].u2/B[i2].u2);return '; median per-trial RMS ratio '+f(P.quant(r,.5),2)+' (95% bootstrap CI '+f(lo,2)+'–'+f(hi,2)+': '+(hi<1?'learner lower':lo>1?'learner higher':'interval includes 1')+'), median control-effort (∫u²) ratio '+f(P.quant(e,.5),2)+' (&gt;1 = learner uses more effort)'}
+function paired(res,a,b){var A=res[a].rows,B=res[b].rows,w=0,l=0,t=0;for(var i=0;i<Math.min(A.length,B.length);i++){var x=A[i],y=B[i];if(x.failed&&y.failed)t++;else if(x.failed)l++;else if(y.failed)w++;else if(x.rms<.95*y.rms)w++;else if(y.rms<.95*x.rms)l++;else t++}return {w:w,l:l,t:t,n:w+l+t}}
+function mcTable(res,names){var rows=names.map(function(k){var r=res[k],s=r.stat,q=function(m,d){return f(s[m].p50,d)+' <span class="mut">('+f(s[m].p5,d)+'–'+f(s[m].p95,d)+')</span>'};
+ return '<tr><td>'+esc(META[k].name)+badge(k)+'</td><td class="n">'+r.nOK+'/'+r.n+' ['+f(r.ci[0])+', '+f(r.ci[1])+']</td><td class="n">'+r.nFail+'</td><td class="n">'+r.nInfeas+'</td><td class="n">'+q('rms',2)+'</td><td class="n">'+q('peak',1)+'</td><td class="n">'+q('itae',3)+'</td><td class="n">'+q('settle',2)+' n='+s.settle.n+'</td><td class="n">'+q('u2',2)+'</td><td class="n">'+q('tv',1)+'</td><td class="n">'+f(s.satFrac.p50*100,1)+'</td><td class="n">'+q('noiseU',3)+'</td></tr>'}).join('');
+ return '<div class="tw"><table><thead><tr><th>Controller</th><th>Success [Wilson 95%]</th><th>Fell</th><th>Excluded (infeasible)</th><th>Tilt RMS ° p50 (p5–p95)</th><th>Peak °</th><th>ITAE</th><th>2% settle s</th><th>∫u²</th><th>TV u</th><th>Sat %</th><th>Noise-only RMS u</th></tr></thead><tbody>'+rows+'</tbody></table></div><p class="mut">Medians and percentiles are over trials that did not fall; falls are counted separately. Compute time per step is shown in the table below.</p>'}
+function verdicts(res,names){var out=[],ov=function(a,b){return a.ci[1]>=b.ci[0]&&b.ci[1]>=a.ci[0]};
+ ['L1','L2'].forEach(function(L){if(names.indexOf(L)<0||!res[L].n)return;[['N0','its own adaptation-off ablation'],['C2','robust classical PID with integral action (C2, default tuning)'],['C2T','tuned classical PID with integral action (C2T: bandwidth scale '+P.SIGT+', the largest with worst-case phase margin ≥ 35°, chosen on seed 9001)'],['C3','scheduled PID oracle (needs true m,h)'],['R','computed-torque oracle (true parameters)']].forEach(function(p){if(!res[p[0]]||!res[p[0]].n)return;var c=paired(res,L,p[0]);
+  out.push('<li><b>'+L+'</b> vs '+p[1]+': better by &gt;5% tilt RMS in '+c.w+', tie in '+c.t+', worse in '+c.l+' of '+c.n+' paired trials'+bs(res,L,p[0])+'; success '+res[L].nOK+'/'+res[L].n+' vs '+res[p[0]].nOK+'/'+res[p[0]].n+' (Wilson intervals '+(ov(res[L],res[p[0]])?'overlap':'do not overlap')+').</li>')})});
+ return out.length?'<div class="card"><h3>Attribution (computed from this run)</h3><ul>'+out.join('')+'</ul><p class="mut">Default-tuned comparisons are not matched for effort or bandwidth. Matched-effort comparison against a tuned classical baseline is on the Robustness tab. Where the learner and the baseline differ in structure (the learners and R use reference derivatives and the gravity model; PID does not), the ablation row isolates the contribution of learning.</p></div>':''}
+$('#c_run').onclick=function(){var sel=$$('.cc:checked').map(function(x){return x.value}),names=needed(sel),k=$('#c_scen').value,N=parseInt($('#c_n').value),cfg=Object.assign({},SC[k][2]);
+ $('#c_out').innerHTML='';job({type:'mc',names:names,N:N,seed:parseInt($('#c_seed').value)||1,scen:SC[k][1],cfg:cfg},'#c_bar','#c_run','#c_cancel').then(function(r){if(!r)return;MC={scenario:k,N:N,seed:parseInt($('#c_seed').value)||1,res:r.res,names:names};$('#c_out').innerHTML='<div class="card"><h3>'+SC[k][0]+' · N = '+N+' · seed '+MC.seed+'</h3>'+mcTable(r.res,names)+'</div>'+verdicts(r.res,names)+'<div class="card" id="c_bench"><h3>Compute time per controller step</h3><p class="mut">Measuring…</p></div>';
+  var bn=names.indexOf('C1')<0?['C1'].concat(names):names;Runner.run({type:'bench',names:bn},function(){}).then(function(b){MC.bench=b.us;$('#c_bench').innerHTML='<h3>Compute time per controller step (relative)</h3><div class="tw"><table><thead><tr><th>Controller</th><th>µs per step</th><th>relative to C1</th></tr></thead><tbody>'+bn.map(function(n){return '<tr><td>'+esc(META[n].name)+'</td><td class="n">'+f(b.us[n],3)+'</td><td class="n">'+(b.us.C1?f(b.us[n]/b.us.C1,2)+'×':'–')+'</td></tr>'}).join('')+'</tbody></table></div><p class="mut">Best of 3 timing loops of 60,000 controller steps on a stored input stream, measured on this device with performance.now(). Browsers may coarsen the timer, so use this only as a relative ranking; it excludes the plant, the Kalman filter and the sensors.</p>'},function(){$('#c_bench').innerHTML='<p class="mut">Timing unavailable.</p>'})})};
+$('#c_csv').onclick=function(){if(!MC)return;var s='controller,trial,failed,success,rms_deg,peak_deg,itae,settle_s,u2,tv,satFrac,noiseU\n';MC.names.forEach(function(k){MC.res[k].rows.forEach(function(m,i){s+=[k,i,m.failed,m.success,m.rms,m.peak,m.itae,m.settle,m.u2,m.tv,m.satFrac,m.noiseU].join(',')+'\n'})});dl('balance_mc.csv',s,'text/csv')};
+$('#c_json').onclick=function(){dl('balance_mc.json',bundle({mc:MC}),'application/json')};
+/* ---------- Pareto + heatmaps ---------- */
+$('#p_scen').innerHTML=Object.keys(SC).map(function(k){return '<option value="'+k+'">'+SC[k][0]+'</option>'}).join('');
+var PAR=null,GRID={C1:[.8,1,1.3,1.7,2.2,2.6],C2:[.8,1,1.3,1.7,2.2,2.6],R:[.8,1,1.3,1.7,2.2,2.6],L1:[.25,.5,1,1.5],L2:[0,1/16,1/4,1,4,16]};
+var MKS={C1:'circle',C2:'sq',R:'tri',L1:'dia',L2:'circle'};
+function front(pts){return pts.filter(function(a){return !pts.some(function(b){return b!==a&&b.rms<=a.rms&&b.u2<=a.u2&&(b.rms<a.rms||b.u2<a.u2)})}).sort(function(a,b){return a.u2-b.u2})}
+$('#p_run').onclick=function(){var M=parseInt($('#p_m').value),seed=parseInt($('#p_seed').value)||77;$('#p_out').innerHTML='';
+ var sk=$('#p_scen').value;job({type:'pareto',M:M,seed:seed,scen:SC[sk][1],cfg:Object.assign({},SC[sk][2]),grid:GRID},'#p_bar','#p_run','#p_cancel').then(function(r){if(!r)return;PAR={M:M,seed:seed,scenario:sk,grid:GRID,out:r.out,excluded:r.excluded};var series=[],all=[],rows='';
+  Object.keys(r.out).forEach(function(fam){var pts=r.out[fam].filter(function(p){return isFinite(p.rms)});pts.forEach(function(p){p.fam=fam;if(p.rate>=.9&&fam!=='R')all.push(p)});
+   series.push({x:pts.map(function(p){return p.u2}),y:pts.map(function(p){return p.rms}),color:COL[fam]||'#000',pts:true,mk:MKS[fam],hollow:fam==='R'||fam==='C1',lab:pts.map(function(p){return fam+' '+f(p.k,2)})});
+   r.out[fam].forEach(function(p){rows+='<tr><td>'+fam+'</td><td class="n">'+f(p.k,3)+'</td><td class="n">'+f(p.rms)+'</td><td class="n">'+f(p.u2)+'</td><td class="n">'+f(p.tv,1)+'</td><td class="n">'+f(p.ns,3)+'</td><td class="n">'+f(100*p.rate,0)+'%</td><td class="n">'+p.fell+'</td></tr>'})});
+  var fr=front(all);series.push({x:fr.map(function(p){return p.u2}),y:fr.map(function(p){return p.rms}),color:'#000',dash:[6,3],pts:false,w:1.2});
+  var c2all=r.out.C2.filter(function(p){return p.rate>=.9&&isFinite(p.rms)}).sort(function(x,y){return x.u2-y.u2}),mt='';
+  [['L1',1],['L2',1]].forEach(function(q){var d=r.out[q[0]].filter(function(p){return p.k===q[1]})[0];if(!d||!isFinite(d.rms)){mt+='<li><b>'+q[0]+'</b> default: no successful trials in this scenario.</li>';return}
+   var s='<li><b>'+q[0]+'</b> default: tilt RMS '+f(d.rms)+'°, ∫u² '+f(d.u2)+', noise-only RMS u '+f(d.ns,3)+'. ';
+   var reach=c2all.filter(function(p){return p.rms<=d.rms})[0];
+   if(reach)s+='Matched tilt: the cheapest C2 grid point with RMS ≤ '+f(d.rms)+'° is σ = '+f(reach.k,2)+' ('+f(reach.rms)+'°, ∫u² '+f(reach.u2)+', noise-only RMS u '+f(reach.ns,3)+'), i.e. '+(reach.u2<d.u2?'<b>'+f(100*(1-reach.u2/d.u2),0)+'% less effort</b>':f(100*(reach.u2/d.u2-1),0)+'% more effort')+' than '+q[0]+'. ';
+   else s+='Matched tilt: no C2 grid point with ≥ 90% success reaches RMS ≤ '+f(d.rms)+'°. ';
+   var within=c2all.filter(function(p){return p.u2<=d.u2}).sort(function(x,y){return x.rms-y.rms})[0];
+   if(within)s+='Matched effort: the lowest-RMS C2 grid point using no more effort than '+q[0]+' is σ = '+f(within.k,2)+' with RMS '+f(within.rms)+'° (∫u² '+f(within.u2)+'), against '+f(d.rms)+'° for '+q[0]+'.';
+   else s+='Matched effort: every C2 grid point with ≥ 90% success uses more effort than '+q[0]+' (lowest C2 effort '+f(c2all.length?c2all[0].u2:NaN)+').';
+   mt+=s+'</li>'});
+  $('#p_out').innerHTML='<canvas id="ch_par" aria-label="Pareto plot of tilt RMS versus integral of u squared"></canvas><div class="legend"><span>● L2, C2 ▪ ◆ L1, ▲ R (oracle, hollow), ○ C1 (hollow); dashed line = front of realisable controllers with ≥ 90% success</span></div><button class="noprint" data-png="ch_par">Download PNG</button>'+
+   '<h3>Matched-effort attribution</h3><ul>'+mt+'</ul><p class="mut">'+r.nTrials+' feasible trials per point (seed '+seed+', '+r.excluded+' excluded as infeasible). Learner defaults were tuned on a separate seed (9001). Grid: σ ∈ {'+GRID.C2.join(', ')+'}; L2 k ∈ {0, 1/16, 1/4, 1, 4, 16}; L1 k ∈ {'+GRID.L1.join(', ')+'}. Points where success &lt; 90% are plotted but not on the front. Noise-only RMS u is the median over non-fallen trials of the control-effort change caused by sensor noise alone.</p><div class="tw"><table><thead><tr><th>Family</th><th>knob</th><th>RMS °</th><th>∫u²</th><th>TV</th><th>Noise-only RMS u</th><th>Success</th><th>Fell</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  plot($('#ch_par'),series,{xl:'∫u² (N·m)² s',yl:'median tilt RMS (deg)',h:300})})};
+function lumi(c){var a=c.map(function(v){v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*a[0]+.7152*a[1]+.0722*a[2]}
+function heatTable(r,xl,yl,xf,yf){var m={};r.cells.forEach(function(c){m[c.x+'|'+c.y]=c});var h='<div class="tw"><table class="heat"><thead><tr><th>'+yl+' ↓ / '+xl+' →</th>'+r.axes.xs.map(function(x){return '<th>'+xf(x)+'</th>'}).join('')+'</tr></thead><tbody>';
+ r.axes.ys.forEach(function(y){h+='<tr><th>'+yf(y)+'</th>';r.axes.xs.forEach(function(x){var c=m[x+'|'+y];if(!c.n){h+='<td style="background:repeating-linear-gradient(45deg,#ccc,#ccc 4px,#eee 4px,#eee 8px);color:#000">n/a<br>'+c.ex+' infeas.</td>';return}var p=c.ok/c.n,al=.12+.88*p,rgb=[11,92,173].map(function(v){return Math.round(255*(1-al)+v*al)}),LL=lumi(rgb),tc=(1.05/(LL+.05)>=(LL+.05)/.05)?'#fff':'#000';h+='<td style="background:rgb('+rgb.join(',')+');color:'+tc+'">'+Math.round(100*p)+'%<br>'+c.ok+'/'+c.n+(c.ex?' ('+c.ex+' ex.)':'')+'</td>'});h+='</tr>'});return h+'</tbody></table></div>'}
+$('#h_run').onclick=function(){var c=$('#h_c').value,K=parseInt($('#h_k').value);$('#h_out').innerHTML='';
+ job({type:'heat',kind:1,names:[c],K:K,seed:5,scen:{}},'#h_bar','#h_run','#h_cancel').then(function(a){if(!a)return;return job({type:'heat',kind:2,names:[c],K:K,seed:6,scen:{m1:.8,h1:.6}},'#h_bar','#h_run','#h_cancel').then(function(b){if(!b)return;
+  $('#h_out').innerHTML='<h3>'+esc(META[c].name)+': success vs payload mass × height</h3>'+heatTable(a,'mass (kg)','height (m)',function(x){return x+' kg'},function(y){return y+' m'})+'<h3>'+esc(META[c].name)+': success vs initial tilt × torque limit (0.8 kg at 0.6 m, G = 7.65 N·m)</h3>'+heatTable(b,'initial tilt','τmax',function(x){return x+'°'},function(y){return y+' N·m'})+'<p class="mut">'+K+' trials per cell; each cell is a small sample, so differences of a few percent are noise.</p>'})})};
+/* ---------- Theory ---------- */
+function cx(a,b){return [a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]]}
+function loopFR(g,p,tau,w){var C=[g[0],g[2]*w-g[1]/w],D=[-p.I*w*w-p.G,p.b*w],d=D[0]*D[0]+D[1]*D[1],Pl=[D[0]/d,-D[1]/d],L=cx(C,Pl),e=[Math.cos(w*tau),-Math.sin(w*tau)];L=cx(L,e);return L}
+function margins(g,p,tau){var ws=[],i,pm=null,cross=[],ph=[];for(i=0;i<=3000;i++)ws.push(Math.pow(10,-1+4*i/3000));var prev=null,pw=null;
+ ws.forEach(function(w){var L=loopFR(g,p,tau,w),m=Math.hypot(L[0],L[1]);if(prev&&((prev.m-1)*(m-1)<0))cross.push({w:w,L:L});if(pw&&pw.im*L[1]<0&&L[0]<0)ph.push({w:w,db:20*Math.log10(m)});prev={m:m};pw={im:L[1]}});
+ var top=cross[cross.length-1];if(top){var a=Math.atan2(top.L[1],top.L[0])*R2D;pm=180+a;if(pm>180)pm-=360;if(pm<-180)pm+=360}return {wc:top?top.w:NaN,pm:pm,ph:ph}}
+function renderTheory(){var S=readForm(),p=E.phys(S.m,S.h),tc=S.tc,eps=.05,tau=1.5*TS+P.SPEC.tauA,gs={'C1 nominal':P.design(P.NOM.I,P.NOM.G,P.NOM.b,1),'C2 robust':P.design(P.MID.I,P.MID.G,P.MID.b,1)},h='';
+ var ev=function(a,b){var d=Math.sqrt(Math.max(0,a*a/4+b));return [a/2+d,a/2-d]};var eo=ev(-(p.b+tc/eps)/p.I,p.G/p.I);
+ h+='<h3>Linearised plant at m = '+f(S.m)+' kg, h = '+f(S.h)+' m</h3><p>I = '+f(p.I,4)+' kg·m², G = '+f(p.G,3)+' N·m, A = [[0, 1], [G/I, −(b + τc/ε)/I]] = [[0, 1], ['+f(p.G/p.I,3)+', '+f(-(p.b+tc/eps)/p.I,3)+']] with ε = 0.05 rad/s. Open-loop eigenvalues: '+f(eo[0],3)+' and '+f(eo[1],3)+' s⁻¹ (one unstable pole).</p>';
+ h+='<h3>Loop margins (equivalent delay '+f(tau*1000,1)+' ms = 1.5 Ts ZOH + delay + actuator lag τa; friction slope excluded)</h3><div class="tw"><table><thead><tr><th>Controller</th><th>Kp, Ki, Kd</th><th>ω crossover rad/s</th><th>Phase margin °</th><th>Phase crossings (ω: |L| dB)</th></tr></thead><tbody>';
+ var bs=[];Object.keys(gs).forEach(function(k,ci){var g=gs[k],m=margins(g,p,tau);h+='<tr><td>'+k+'</td><td class="n">'+g.map(function(v){return f(v,2)}).join(', ')+'</td><td class="n">'+f(m.wc,2)+'</td><td class="n">'+f(m.pm,1)+'</td><td class="n">'+m.ph.map(function(q){return f(q.w,2)+': '+f(q.db,1)}).join('; ')+'</td></tr>';
+  var xs=[],mg=[],pp=[];for(var i=0;i<=300;i++){var w=Math.pow(10,-1+4*i/300),L=loopFR(g,p,tau,w);xs.push(Math.log10(w));mg.push(20*Math.log10(Math.hypot(L[0],L[1])));pp.push(Math.atan2(L[1],L[0])*R2D)}bs.push({x:xs,mg:mg,pp:pp,k:k})});
+ h+='</tbody></table></div><div class="cols"><div><h3>Loop magnitude (dB) vs log10 ω</h3><canvas id="ch_bm" aria-label="Loop magnitude"></canvas></div><div><h3>Loop phase (deg) vs log10 ω</h3><canvas id="ch_bp" aria-label="Loop phase"></canvas></div></div><p class="mut">Solid: C1 nominal. Dashed: C2 robust. Phase is wrapped to (−180°, 180°].</p>';
+ var worst=-1e9,p1=[],p2=[],pd=[];for(var m=0;m<=.8001;m+=.1)for(var hh=.3;hh<=.6001;hh+=.05){var q=E.phys(m,hh);[['C1',P.NOM,p1],['C2',P.MID,p2]].forEach(function(z){var g=P.design(z[1].I,z[1].G,z[1].b,1),r=E.cubicRoots([q.I,q.b+g[2],g[0]-q.G,g[1]]);r.forEach(function(c){z[2].push(c)});if(z[0]==='C2')worst=Math.max(worst,Math.max.apply(null,r.map(function(c){return c[0]})))})}
+ h+='<h3>Closed-loop pole map over the (m, h) range</h3><canvas id="ch_pm" aria-label="Closed loop poles"></canvas><p>C2 eigenvalue sweep over m ∈ [0, 0.8] kg, h ∈ [0.3, 0.6] m (9 × 7 grid): maximum real part = <b>'+f(worst,3)+' s⁻¹</b> ('+(worst<0?'stable':'NOT stable')+' in the continuous linear model; the delay-inclusive simulated check is test 3b in Validation). Hollow = C1 (tuned for no payload), filled = C2; × = design poles {−1.2, −5.1 ± j3.161}.</p>';
+ h+='<h3>Hardware and estimator specification</h3><div class="tw"><table><tbody>'+[['Plant','M = 1 kg, L = 0.6 m, b = 0.08 N·m·s, I = ML²/3 + m h², G = g(ML/2 + m h), Coulomb τc tanh(θ′/ε)'],['Timing','plant RK4 at 1 kHz; estimator and controller 200 Hz; ZOH; one-sample computation delay'],['Actuator A','torque lag τa = '+P.SPEC.tauA*1000+' ms, rate limit '+P.SPEC.rateK+'×τmax per s, saturation ±τmax (slider range 0.5–20 N·m)'],['Actuator B (DC motor + gearbox)',Object.keys(P.SPEC.motor).map(function(k){return k+' = '+P.SPEC.motor[k]}).join(', ')+'; L di/dt = V − R i − Ke N θ′, τ = η N Kt i; peak torque = '+f(P.SPEC.motor.eta*P.SPEC.motor.N*P.SPEC.motor.Kt*P.SPEC.motor.Imax,2)+' N·m at Imax'],['Encoder','4096 counts/rev (q = '+(P.SPEC.q*1000).toFixed(3)+' mrad), noise σ = 0.5 count, quantised'],['Gyro','noise density '+P.SPEC.NDdeg+' °/s/√Hz, bias random walk '+P.SPEC.qb+' rad/s/√s, initial bias σ '+P.SPEC.sigB0+' rad/s; outputs the rate averaged over the sample period'],['Kalman (2-state: θ, gyro bias)','R = σe² + q²/12 = '+P.KF.Rm.toExponential(2)+' rad²; Q = [[ND²Ts + qb²Ts³/3, −qb²Ts²/2], [·, qb²Ts]]; supplies θ̂, ω̂ to every controller']].map(function(r){return '<tr><td>'+r[0]+'</td><td style="text-align:left;white-space:normal">'+r[1]+'</td></tr>'}).join('')+'</tbody></table></div>';
+ $('#th_out').innerHTML=h;var ml=bs.map(function(b,i){return {x:b.x,y:b.mg,color:i?'#B07800':'#0072B2',dash:i?[9,4]:[]}}),pl=bs.map(function(b,i){return {x:b.x,y:b.pp,color:i?'#B07800':'#0072B2',dash:i?[9,4]:[]}});
+ plot($('#ch_bm'),ml,{xl:'log10 ω (rad/s)',yl:'dB',ylim:[-60,60]});plot($('#ch_bp'),pl,{xl:'log10 ω (rad/s)',yl:'deg',ylim:[-180,180]});
+ var sd=Math.sqrt(36-5.1*5.1);plot($('#ch_pm'),[{x:p1.map(function(c){return c[0]}),y:p1.map(function(c){return c[1]}),color:'#0072B2',pts:true,hollow:true,mk:'circle'},{x:p2.map(function(c){return c[0]}),y:p2.map(function(c){return c[1]}),color:'#B07800',pts:true,mk:'sq'},{x:[-1.2,-5.1,-5.1],y:[0,sd,-sd],color:'#000',pts:true,mk:'tri'}],{xl:'Re (s⁻¹)',yl:'Im (s⁻¹)',h:260})}
+$('#th_run').onclick=renderTheory;
+$('#th_text').innerHTML='<h2>Derivations and assumptions</h2>'+
+'<h3>Plant and PID design</h3><p>I θ″ = G sin θ − b θ′ − τc tanh(θ′/ε) + τ + τd, with I = ML²/3 + m h², G = g(ML/2 + m h). Controllers are designed on the no-payload model. PID u = −Kp θ − Kd θ′ − Ki ∫θ on the linearisation gives I s³ + (b + Kd)s² + (Kp − G)s + Ki; matching (s + 1.2)(s² + 10.2 s + 36) gives Kd = 11.4 I − b, Kp = G + 48.24 I, Ki = 43.2 I. C2 uses the same design at a mid-range payload (0.4 kg at 0.45 m) and is shown stable over the whole (m, h) range in the sweep above. D acts on the measurement through a 10 ms filter; anti-windup is conditional integration. C3 re-designs with the true (m, h): not realisable when they are unknown.</p>'+
+'<h3>L1: RBF adaptive control (Sanner &amp; Slotine 1992; Lewis et al. 1999)</h3><p>s = θ′ − θr′, θr′ = θref′ − λ(θ − θref), θr″ = θref″ − λ(θ′ − θref′). Law: τ = I₀θr″ + b₀θ′ − G₀ sin θ − K s − Ŵᵀφ(x), x = (θ, θ′). Substituting gives I s′ = −K s + f(x) − Ŵᵀφ with f = (I₀ − I)θr″ + (b₀ − b)θ′ + (G − G₀) sin θ − τc tanh(θ′/ε) + τd. With f = W*ᵀφ + ε<sub>a</sub> on a compact set, W̃ = Ŵ − W*, and Ŵ′ = γ(φ s − σŴ), V = ½ I s² + ½ γ⁻¹ W̃ᵀW̃ gives V′ = −K s² − σ W̃ᵀŴ + s(ε<sub>a</sub>), which is negative outside a ball set by σ|W*|, the approximation error and the disturbance: uniform ultimate boundedness. Assumptions: approximation holds on the stated compact domain (θ ∈ ±0.5 rad, θ′ ∈ ±2 rad/s, 7 × 7 Gaussian grid, input clamping); bounded disturbance; no saturation (adaptation is frozen while the actuator saturates); W(0) = 0; weights clipped. The 200 Hz delayed implementation is not covered by the proof, and a gain too high loses stability (Worksheet 7).</p>'+
+'<h3>L2: structured adaptive control (Slotine &amp; Li 1987)</h3><p>τ = Y â − K s with Y = [θr″, θ′, −sin θ], â = [Î, b̂, Ĝ]; â′ = −Γ Yᵀ s, with projection onto fixed bounds. Then I s′ = −K s + Y ã, and V = ½ I s² + ½ ãᵀΓ⁻¹ã has V′ = −K s² in ideal conditions (no noise, saturation or delay; Validation test 6 checks this numerically). V′ ≤ 0 gives s → 0 but does not imply ã → 0: that requires persistent excitation, which regulation lacks. The estimates are therefore not identification results. Constant disturbances and Coulomb friction are outside the structure.</p>'+
+'<h3>Attribution rule</h3><p>Any benefit of learning is shown next to (a) the same controller with adaptation off (N0; with the same λ and K, L1 and L2 with adaptation off are the same controller), (b) a tuned classical PID with integral action compared at matched effort (Robustness tab), and (c) an oracle that knows the true parameters (C3, R).</p>'+
+'<h3>Legacy MLP (C4)</h3><p>2-16-16-3 tanh network trained offline on synthetic targets from the analytical gain formula (seed 73, 2000 train / 500 test). It reproduces the formula within about 1% (Validation test 7) and requires the true m and h as inputs, so it adds nothing over the formula it copies.</p>';
+/* ---------- Validation ---------- */
+$('#v_run').onclick=function(){if(busy)return;$('#v_sum').textContent='Running…';$('#v_run').disabled=true;
+ var b=$('#c_bar');busy=true;Runner.run({type:'validate'},function(){}).then(function(r){busy=false;$('#v_run').disabled=false;var pass=0,fail=0,nr=0;r.rows.forEach(function(x){if(x.pass===null)nr++;else if(x.pass)pass++;else fail++});
+  $('#v_sum').innerHTML='<b>'+pass+' pass, '+fail+' fail, '+nr+' not run</b>';
+  $('#v_out').innerHTML='<table><thead><tr><th>#</th><th>Test</th><th>Value</th><th>Tolerance</th><th>Result</th></tr></thead><tbody>'+r.rows.map(function(x){var c=x.pass===null?'nr':x.pass?'pass':'fail';return '<tr><td>'+esc(x.id)+'</td><td style="white-space:normal">'+esc(x.name)+'</td><td class="n" style="white-space:normal">'+esc(x.val)+'</td><td class="n" style="white-space:normal">'+esc(x.tol)+'</td><td class="'+c+'">'+(x.pass===null?'NOT RUN':x.pass?'PASS':'FAIL')+'</td></tr>'}).join('')+'</tbody></table>'},function(e){busy=false;$('#v_run').disabled=false;$('#v_sum').textContent='Failed: '+e.message})};
+/* ---------- Worksheet ---------- */
+var SAT=SC.sat[1],WK=[
+ {t:'Excitation is required to see adaptation',b:'Analyze',h:'Prediction to test: with no pulse or lean after the payload swap, L1, L2 and the adaptation-off ablation give indistinguishable tilt RMS; with excitation they separate.',p:'Run the table. Then open Experiment, load "No excitation after swap", run, and compare the L1/L2 diagnostic plots with the default scenario.',k:'mc',names:['C2','N0','L1','L2'],runs:[['No excitation',{pulses:[],lean:null},{},40],['Pulse + lean',{},{},40]],o:'Explain why a payload step at θ ≈ 0 changes nothing observable (gravity term ∝ sin θ), and what excitation adds.'},
+ {t:'Attribution: learning vs its own ablation',b:'Analyze',h:'Prediction to test: switching adaptation off removes the benefit attributed to L1 and L2.',p:'Run the table; read the paired counts on the Compare tab for the same scenario.',k:'mc',names:['N0','C2T','L1','L2'],runs:[['Default scenario',{},{},60]],o:'Separate the effect of the controller structure from the effect of adaptation.'},
+ {t:'Matched effort against a tuned classical baseline',b:'Evaluate',h:'Prediction to test: at equal ∫u², a tuned PID with integral action matches or beats the learners.',p:'Run the sweep (small M). Compare points at similar ∫u²; use the Robustness tab for the full front.',k:'pareto',grid:{C2:[1.3,1.7,2.2,2.6],L1:[.5,1,1.5],L2:[0,.25,1,4,16]},M:20,o:'Judge families on the front rather than single points, and say what the front omits (chatter, noise sensitivity, robustness margin).'},
+ {t:'Oracle gap',b:'Analyze',h:'Prediction to test: knowing the true parameters (C3, R) is worth more than learning them online.',p:'Run the table.',k:'mc',names:['C2','C2T','C3','C4','R','L1','L2'],runs:[['Default scenario',{},{},40]],o:'Quantify what the information is worth and why oracles are not realisable.'},
+ {t:'Noise-dominated sensing',b:'Evaluate',h:'Prediction to test: a high-gain learner degrades first when the sensors are far noisier than the filter assumes.',p:'Run the table (sensor noise ×60, Kalman still tuned to spec).',k:'mc',names:['C2','N0','L1','L2'],runs:[['Spec noise',{},{},40],['Noise ×60',{},{noiseScale:60},40]],o:'Identify which controller loses, and relate it to the chatter and noise-sensitivity columns.'},
+ {t:'Saturation and physical feasibility',b:'Analyze',h:'Prediction to test: under a tight torque limit, adaptation cannot help once the actuator saturates, and infeasible cases must be excluded.',p:'Run the table, then load the "v1 Torque-limited" preset in Experiment and read the holding-limit line.',k:'mc',names:['C2','N0','L1','L2'],runs:[['Strong saturation (limit 2.5, 16° start)',SAT,{},40],['v1 Torque-limited (infeasible)',SC.lowlim[1],{},20]],o:'Compute asin(τmax/G) by hand and decide which failures are physics and which are controller behaviour.'},
+ {t:'Learning-rate stability',b:'Evaluate',h:'Prediction to test: increasing the adaptation gain improves tracking up to a point and then degrades or destabilises the loop.',p:'Run the sweep.',k:'pareto',grid:{L1:[.5,1,2,4],L2:[1,16,64]},M:20,o:'Find the knob value where success or effort breaks down, and explain why the delayed 200 Hz loop is not covered by the continuous-time proof.'},
+ {t:'Legacy MLP vs the formula it copies',b:'Understand',h:'Prediction to test: the pretrained MLP scheduler performs the same as the analytic scheduler.',p:'Run the table; then run Validation test 7.',k:'mc',names:['C3','C4'],runs:[['Default scenario',{},{},40]],o:'Explain why a network trained on a closed-form formula, with m and h as inputs, adds no information.'}];
+var WR={};
+$('#w_out').innerHTML=WK.map(function(w,i){return '<div class="card ws"><h3>Experiment '+(i+1)+': '+w.t+' <span class="badge">Bloom: '+w.b+'</span></h3><p><b>Hypothesis.</b> '+w.h+'</p><p><b>Procedure.</b> '+w.p+'</p><p><button class="pri" data-w="'+i+'">Run</button></p><div id="w_res'+i+'"></div><label>Your prediction<textarea id="w_p'+i+'"></textarea></label><label>Observation<textarea id="w_o'+i+'"></textarea></label><label>Conclusion<textarea id="w_c'+i+'"></textarea></label><p><b>Learning outcome.</b> '+w.o+'</p></div>'}).join('');
+function runW(i){var w=WK[i],out=$('#w_res'+i);out.innerHTML='<progress id="w_bar" max="1" value="0" aria-label="progress"></progress> <button id="w_cancel">Cancel</button>';if(busy)return;busy=true;var bar=$('#w_bar');$('#w_cancel').onclick=Runner.cancel;
+ var jobs=w.k==='mc'?w.runs.map(function(r){return {lab:r[0],j:{type:'mc',names:w.names,N:r[3],seed:11,scen:r[1],cfg:Object.assign({noiseSens:false},r[2])}}}):[{lab:'sweep',j:{type:'pareto',M:w.M,seed:12,scen:{},grid:w.grid}}],res=[];
+ (function next(k){if(k>=jobs.length){busy=false;WR[i]=res;var h='<div class="tw"><table><thead><tr><th>Condition</th><th>Controller / knob</th><th>Success</th><th>Tilt RMS ° p50</th><th>∫u² p50</th><th>Fell</th></tr></thead><tbody>';
+   res.forEach(function(r){if(r.res)w.names.forEach(function(n){var q=r.res[n];h+='<tr><td>'+esc(r.lab)+'</td><td>'+esc(META[n].name)+'</td><td class="n">'+q.nOK+'/'+q.n+(q.nInfeas?' ('+q.nInfeas+' infeasible excl.)':'')+' ['+f(q.ci[0])+', '+f(q.ci[1])+']</td><td class="n">'+f(q.stat.rms.p50)+'</td><td class="n">'+f(q.stat.u2.p50)+'</td><td class="n">'+q.nFail+'</td></tr>'});
+    else Object.keys(r.out).forEach(function(fam){r.out[fam].forEach(function(p){h+='<tr><td>'+fam+'</td><td>k = '+f(p.k,3)+'</td><td class="n">'+f(100*p.rate,0)+'%</td><td class="n">'+f(p.rms)+'</td><td class="n">'+f(p.u2)+'</td><td class="n">'+p.fell+'</td></tr>'})})});out.innerHTML=h+'</tbody></table></div>';return}
+  Runner.run(jobs[k].j,function(p){bar.value=(k+p)/jobs.length}).then(function(r){res.push(Object.assign({lab:jobs[k].lab},r));next(k+1)},function(e){busy=false;out.innerHTML='<p class="mut">'+esc(e.message)+'</p>'})})(0)}
+$('#w_out').addEventListener('click',function(e){var i=e.target.getAttribute&&e.target.getAttribute('data-w');if(i!==null&&i!==undefined)runW(parseInt(i))});
+$('#w_json').onclick=function(){dl('balance_worksheet.json',JSON.stringify({tool:'Balance Lab v2',created:new Date().toISOString(),experiments:WK.map(function(w,i){return {title:w.t,bloom:w.b,hypothesis:w.h,procedure:w.p,learningOutcome:w.o,results:WR[i]||'not run',prediction:$('#w_p'+i).value,observation:$('#w_o'+i).value,conclusion:$('#w_c'+i).value}})},null,1),'application/json')};
+applyPreset('swap');showTab('exp');
+})();
+</script>
+</body>
+</html>
